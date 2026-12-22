@@ -7,7 +7,7 @@ search() fallback path.
 """
 import pathlib
 
-from pyinfopedia.client import search, word_exists
+from pyinfopedia.client import get_word, search, word_exists
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -46,3 +46,10 @@ def test_word_exists_true_for_real_entry():
 def test_word_exists_false_for_missing_entry():
     html = (FIXTURES / "notfound.html").read_text(encoding="utf-8")
     assert not word_exists("casaxyzabc", transport=_FakeTransport(html))
+
+
+def test_get_word_fetches_and_parses_the_entry_page():
+    html = (FIXTURES / "sede.html").read_text(encoding="utf-8")
+    entry = get_word("sede", transport=_FakeTransport(html))
+    assert len(entry.pronunciations) == 2
+    assert "beber" in " ".join(s.definition or "" for c in entry.categories for s in c.senses)
