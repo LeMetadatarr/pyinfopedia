@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.1a6](https://github.com/LeMetadatarr/pyinfopedia/tree/0.0.1a6) (2026-12-22)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/0.0.1a5...0.0.1a6)
+
+**Merged pull requests:**
+
+- ci: run the release-label workflow on pull\_request [\#7](https://github.com/LeMetadatarr/pyinfopedia/pull/7) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.0.1a5](https://github.com/LeMetadatarr/pyinfopedia/tree/0.0.1a5) (2026-08-03)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/0.0.1a4...0.0.1a5)
