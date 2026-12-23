@@ -47,7 +47,7 @@ The scripts in [examples/](../examples) and the live tests read another name, `P
 
 ## Behavior
 
-A request has a time limit of 30 seconds. A status of 400 or above raises `requests.HTTPError`. `default_transport()` gives the transport of a call without `transport=`, made one time.
+A direct request has a timeout of 30 seconds. A request through the FlareSolverr server has the time for one solve and 30 seconds more: 90 seconds at the start. A status of 400 or above raises `requests.HTTPError`. `default_transport()` gives the transport of a call without `transport=`, made one time.
 
 `get_text(url, *, params=None, timeout=30)` and `get_json(url, *, params=None, timeout=30)` fetch a page. A subclass that replaces `get_text` can serve saved pages, as in the examples.
 
