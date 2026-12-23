@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.4a1](https://github.com/LeMetadatarr/pyinfopedia/tree/1.0.4a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/1.0.3a1...1.0.4a1)
+
+**Merged pull requests:**
+
+- fix: give each row the data of its own reading [\#24](https://github.com/LeMetadatarr/pyinfopedia/pull/24) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.0.3a1](https://github.com/LeMetadatarr/pyinfopedia/tree/1.0.3a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/1.0.2a2...1.0.3a1)
