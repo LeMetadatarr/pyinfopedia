@@ -26,6 +26,7 @@ class GrammaticalCategory:
     pos: str
     senses: List[Sense] = field(default_factory=list)
     pronunciation: Optional[str] = None  # IPA of the homograph entry this POS belongs to
+    etymology: Optional[str] = None      # of that homograph entry; None: that of the Entry
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {"pos": self.pos}
@@ -41,6 +42,8 @@ class Expression:
     expression: str
     definition: str
     domain: Optional[str] = None
+    etymology: Optional[str] = None      # of its homograph entry; None: that of the Entry
+    pronunciation: Optional[str] = None  # of its homograph entry; None: that of the Entry
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {"expression": self.expression, "definition": self.definition}
@@ -75,6 +78,8 @@ class Entry:
     # sidebar related-word lists keyed by infopedia resource slug:
     # sinonimos, traducoes, rimas, vizinhas, parecidas, relacionadas, pesquisa
     relations: Dict[str, List[str]] = field(default_factory=dict)
+    # expressions of the homograph entries that ``expressions`` does not hold
+    other_expressions: List[Expression] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {"word": self.word}

@@ -11,21 +11,22 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import logging
 import re
 import time
+import unicodedata
 import urllib.parse
 from collections import deque
 from pathlib import Path
 from typing import Deque, Dict, List, Optional, Set
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from bs4 import BeautifulSoup
 
-from sitemapper import crawl
-
-from pyinfopedia.client import get_word, _clean_text
+from pyinfopedia.client import get_word, is_unknown_word, _clean_text
+from pyinfopedia.dataset import LazyOutput, end_last_line, free_path
 from pyinfopedia.models import Entry
 from pyinfopedia.transport import default_transport
 
@@ -115,8 +116,18 @@ def _extract_word_urls_from_html(html: str) -> Set[str]:
 
 
 def _extract_words_from_sitemap(word: str, max_pages: int = 15) -> Set[str]:
-    """Use sitemapper to crawl a word page and discover more word URLs."""
+    """Use sitemapper to crawl a word page and discover more word URLs.
+
+    ``sitemapper`` is an optional, org-internal crawling tool — it is not a
+    hard dependency of this package (the public PyPI package of the same name
+    is an unrelated sitemap-XML generator). If it is not importable, link
+    discovery falls back to :func:`_extract_word_urls_from_html` alone.
+    """
     words: Set[str] = set()
+    try:
+        from sitemapper import crawl
+    except ImportError:
+        return words
     url = f"{BASE_URL}{DICT_PATH}/{urllib.parse.quote(word, safe='')}"
     try:
         graph = crawl(url, max_pages=max_pages)
@@ -141,20 +152,21 @@ def entry_to_sense_rows(entry: Entry) -> List[Dict]:
     for cat_idx, cat in enumerate(entry.categories):
         for sense in cat.senses:
             row: Dict[str, object] = {
-                "id": f"infopedia_pt:{entry.word}#{sense.number}",
+                # sense numbers start again at 1 in each category
+                "id": f"infopedia_pt:{entry.word}#{cat_idx}.{sense.number}",
                 "word": entry.word,
                 "sense_number": sense.number,
                 "definition": sense.definition,
                 "part_of_speech": cat.pos,
                 "category_index": cat_idx,
-                "pronunciation": entry.pronunciation or "",
+                "pronunciation": cat.pronunciation or entry.pronunciation or "",
                 "syllabification": entry.syllabification or "",
                 "synonyms": sense.synonyms,
-                "etymology": entry.etymology or "",
+                "etymology": (entry.etymology or "") if cat.etymology is None else cat.etymology,
             }
             rows.append(row)
 
-    for expr_idx, expr in enumerate(entry.expressions):
+    for expr_idx, expr in enumerate(entry.expressions + entry.other_expressions):
         row: Dict[str, object] = {
             "id": f"infopedia_pt:{entry.word}#expr{expr_idx}",
             "word": entry.word,
@@ -162,10 +174,10 @@ def entry_to_sense_rows(entry: Entry) -> List[Dict]:
             "definition": expr.definition,
             "part_of_speech": "expressão",
             "category_index": -1,
-            "pronunciation": entry.pronunciation or "",
+            "pronunciation": expr.pronunciation or entry.pronunciation or "",
             "syllabification": entry.syllabification or "",
             "synonyms": [],
-            "etymology": entry.etymology or "",
+            "etymology": (entry.etymology or "") if expr.etymology is None else expr.etymology,
             "expression": expr.expression,
             "expression_domain": expr.domain or "",
         }
@@ -193,6 +205,42 @@ def entry_to_sense_rows(entry: Entry) -> List[Dict]:
     return rows
 
 
+def _save_failed(path: Path, failed: Dict[str, None]) -> None:
+    if failed:
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(list(failed), ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)  # atomic: a kill never leaves a cut list
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _load_failed(path: Path) -> Dict[str, None]:
+    try:
+        return dict.fromkeys(json.loads(path.read_text(encoding="utf-8")))
+    except (ValueError, TypeError) as exc:
+        aside = free_path(path, ".bad")
+        path.replace(aside)
+        logger.warning("Cannot read %s (%s), moved to %s", path, exc, aside)
+        return {}
+
+
+def _address_form(address: str) -> str:
+    """*address* in the one form in which two addresses of a word are equal."""
+    return unicodedata.normalize("NFC", unquote(address).replace("+", " ")).casefold()
+
+
+def _is_no_entry_page(html: str, word: str) -> bool:
+    """Whether the site says that *word* has no entry.
+
+    Its page has the word of the day and links to the address of *word*. A
+    maintenance or block page has neither.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    own = _address_form(f"{DICT_PATH}/{quote(word, safe='')}#")
+    return (soup.select_one("a p.title") is not None
+            and any(_address_form(a["href"]) == own for a in soup.select("a[href]")))
+
+
 def bfs_build_corpus(
     seeds: List[str],
     output: str,
@@ -204,27 +252,43 @@ def bfs_build_corpus(
 ) -> int:
     """BFS: process seeds, extract related words, repeat until *max_words*.
 
+    A word whose request fails goes into ``<output>.failed.json``, and the next
+    run that resumes asks for it first, also when *max_words* is reached.
+    A run that does not resume keeps the earlier file as ``<output>.old`` from
+    its first row on, and its failed list as ``<output>.old.failed.json``;
+    without a row it leaves both, and adds its failed words to the list.
+
     Returns the number of *new* rows written.
     """
     out = Path(output)
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    if resume:
+        end_last_line(out)
+
     seen_ids: Set[str] = set()
+    n_rows = 0
     if resume and out.exists():
-        with open(out, encoding="utf-8") as fh:
+        with open(out, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
                     continue
                 try:
-                    seen_ids.add(json.loads(line).get("id", ""))
+                    row = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-        logger.info("Resuming: %d rows already in %s", len(seen_ids), output)
+                n_rows += 1
+                seen_ids.add(row.get("id", ""))
+                if row.get("category_index", -1) >= 0:
+                    # also for a file whose sense ids have no category
+                    seen_ids.add(f"infopedia_pt:{row['word']}#{row['category_index']}."
+                                 f"{row['sense_number']}")
+        logger.info("Resuming: %d rows already in %s", n_rows, output)
 
     seen_words: Set[str] = set()
     if resume and out.exists():
-        with open(out, encoding="utf-8") as fh:
+        with open(out, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -251,14 +315,26 @@ def bfs_build_corpus(
         # Reset seen_words so they get processed again (we only need their links)
         seen_words.clear()
 
-    mode = "a" if resume and out.exists() else "w"
+    failed_path = out.with_name(out.name + ".failed.json")
+    failed: Dict[str, None] = {}  # words whose request failed, in order
+    earlier: Dict[str, None] = {}  # without resume: the list of the earlier file
+    if failed_path.exists():
+        if resume:
+            failed = _load_failed(failed_path)
+            queue.extendleft(reversed(failed))
+            # a word can have rows and still be in the file after a kill
+            seen_words.difference_update(failed)
+        else:
+            earlier = _load_failed(failed_path)
+
+    retry = set(failed)
     n_new = 0
     n_errors = 0
     n_words = len(seen_words)
     tport = default_transport()
 
-    with open(out, mode, encoding="utf-8") as fh:
-        while queue and n_words < max_words:
+    with LazyOutput(out, append=resume) as fh:
+        while queue and (n_words < max_words or queue[0] in retry):
             word = queue.popleft()
             if word in seen_words:
                 continue
@@ -268,6 +344,12 @@ def bfs_build_corpus(
                 raw = _fetch_raw(word, tport)
             except Exception as exc:
                 logger.warning("Fetch err %s: %s", word, exc)
+                n_errors += 1
+                if is_unknown_word(exc):
+                    failed.pop(word, None)
+                else:
+                    failed[word] = None
+                _save_failed(failed_path, {**earlier, **failed})
                 time.sleep(delay)
                 continue
 
@@ -279,18 +361,47 @@ def bfs_build_corpus(
                 for fw in found_words:
                     if fw not in seen_words:
                         queue.append(fw)
+                if not _is_no_entry_page(raw, word):
+                    logger.warning("No entry page for %s, kept for the next run", word)
+                    n_errors += 1
+                    failed[word] = None
+                    _save_failed(failed_path, {**earlier, **failed})
+                elif word in failed:
+                    del failed[word]
+                    _save_failed(failed_path, {**earlier, **failed})
                 time.sleep(delay)
                 continue
 
             # Write sense rows
-            rows = entry_to_sense_rows(entry)
-            for row in rows:
-                rid: str = row["id"]
-                if rid in seen_ids:
-                    continue
-                seen_ids.add(rid)
-                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-                n_new += 1
+            rows = []
+            for row in entry_to_sense_rows(entry):
+                if row["id"] not in seen_ids:
+                    seen_ids.add(row["id"])
+                    rows.append(row)
+            if rows:
+                # A write that stops here leaves a part of the word, so the list
+                # names the word first: a full disk has no room for it later.
+                try:
+                    _save_failed(failed_path, {**earlier, **failed, word: None})
+                    listed = True
+                except OSError as exc:
+                    if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+                        raise  # a part of the rows can still fit: write none
+                    # no place for the list, as for /dev/stdout
+                    logger.debug("Cannot keep %s: %s", failed_path, exc)
+                    listed = False
+                fh.write("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+                fh.flush()  # the rows are on disk before the word leaves the file
+                n_new += len(rows)
+                if earlier:  # the first row has moved the earlier file aside
+                    aside = (free_path(fh.kept, ".failed.json") if fh.kept
+                             else free_path(out, ".old.failed.json"))
+                    _save_failed(aside, earlier)
+                    earlier = {}
+                    _save_failed(failed_path, failed)
+
+            if failed.pop(word, False) is None or (rows and listed):
+                _save_failed(failed_path, {**earlier, **failed})
 
             n_words += 1
 
@@ -343,7 +454,7 @@ def resume_info(output: str) -> dict:
         return {"rows": 0, "words": 0}
     words: Set[str] = set()
     rows = 0
-    with open(out, encoding="utf-8") as fh:
+    with open(out, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.strip()
             if not line:

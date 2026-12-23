@@ -4,6 +4,7 @@ import re
 from typing import List, Optional
 from urllib.parse import quote
 
+import requests
 from bs4 import BeautifulSoup, Tag
 
 from pyinfopedia.models import (
@@ -32,6 +33,12 @@ def _suggest_url(prefix: str) -> str:
     return f"{BASE_URL}{DICT_PATH}/sugestao-pesquisa/{quote(prefix, safe='')}"
 
 
+def is_unknown_word(exc: BaseException) -> bool:
+    """Whether *exc* is the 404 of the dictionary: an answer, not a failure."""
+    return (isinstance(exc, requests.HTTPError) and exc.response is not None
+            and exc.response.status_code == 404 and (exc.response.url or "").startswith(BASE_URL))
+
+
 def _tag_text(tag: Optional[Tag], strip: bool = True) -> Optional[str]:
     if tag is None:
         return None
@@ -56,43 +63,40 @@ def _parse_audio_url(soup: BeautifulSoup) -> Optional[str]:
 
 def _parse_senses(catgram_aceps: Tag) -> List[Sense]:
     senses: List[Sense] = []
-    for i, row in enumerate(catgram_aceps.select("div.dolAcepsRow")):
+    for ridx, row in enumerate(catgram_aceps.select("div.dolAcepsRow")):
         # Single-definition entries (e.g. "dobro" numeral, "adorno") carry no
         # acepção number — fall back to the row's ordinal so the definition is
         # still captured instead of dropped.
         num_el = row.select_one("div.dolAcepsNum span")
         try:
-            number = int(num_el.get_text(strip=True).rstrip(".")) if num_el else i + 1
+            number = int(num_el.get_text(strip=True).rstrip(".")) if num_el else ridx + 1
         except (ValueError, TypeError):
-            number = i + 1
+            number = ridx + 1
 
         right_cell = row.select_one("div.dolAcepsRightCell")
         if right_cell is None:
             continue
 
-        subaceps = right_cell.select("span.dolAcepsSubacep")
         definitions: List[str] = []
         synonyms: List[str] = []
-        for i, sub in enumerate(subaceps):
-            trads = sub.select("span.dolSubacepTraduz span.dolTraduzTrad")
+        for sidx, sub in enumerate(right_cell.select("span.dolAcepsSubacep")):
             texts = []
-            for trad in trads:
-                text = _clean_text(trad.get_text(separator=" ", strip=True))
-                text = text.strip(",/ ")
+            for trad in sub.select("span.dolSubacepTraduz span.dolTraduzTrad"):
+                text = _clean_text(trad.get_text(separator=" ", strip=True)).strip(",/ ")
                 if text:
                     texts.append(text)
-            if i == 0:
-                definitions.extend(texts)
-            else:
-                synonyms.extend(texts)
+            (definitions if sidx == 0 else synonyms).extend(texts)
+
+        # Cross-reference-only senses (e.g. "emperro" → "ver emperramento") carry a
+        # remissão link instead of a gloss — capture it so the sense isn't empty.
+        if not definitions:
+            for rem in right_cell.select("span.dolSubacepLremissoes a"):
+                target = _clean_text(rem.get_text(strip=True))
+                if target:
+                    definitions.append("ver " + target)
 
         definition = " | ".join(definitions) if definitions else None
-        sense = Sense(
-            number=number,
-            definition=definition or "",
-            synonyms=synonyms,
-        )
-        senses.append(sense)
+        senses.append(Sense(number=number, definition=definition or "", synonyms=synonyms))
     return senses
 
 
@@ -128,7 +132,7 @@ def _parse_expressions(soup: BeautifulSoup) -> List[Expression]:
 
         # Find the definition in the following dolTable
         definition = ""
-        table = exeger.find_next_sibling("div.dolTable")
+        table = exeger.find_next_sibling("div", class_="dolTable")
         if table:
             def_el = table.select_one(
                 "span.dolSubacepTraduz span.dolTraduzTrad"
@@ -221,7 +225,15 @@ def word_exists(word: str, *, transport: Optional[Transport] = None) -> bool:
     """Check if *word* has an entry in the dictionary."""
     url = _word_url(word)
     html = _t(transport).get_text(url)
-    return ' class="dolEntradaVverbete"' in html or 'class="dolEntradaVverbete"' in html
+    return 'class="dolEntradaVverbete"' in html
+
+
+def _parse_etymology(block: Tag) -> Optional[str]:
+    etim_el = block.select_one("div.dolVverbeteEtim")
+    if etim_el is None:
+        return None
+    raw = etim_el.get_text(separator=" ", strip=True).removeprefix("Etimologia:")
+    return _clean_text(raw) or None
 
 
 def _parse_entry_page(html: str, word: str) -> Optional[Entry]:
@@ -249,8 +261,9 @@ def _parse_entry_page(html: str, word: str) -> Optional[Entry]:
             block_pron = _tag_text(block.select_one("span.dolRegfonFonet"))
             if block_pron and block_pron not in pronunciations:
                 pronunciations.append(block_pron)
+            block_etymology = _parse_etymology(block) or ""  # "": this reading has none
             for cat in _parse_categories(block):
-                cat.pronunciation = block_pron
+                cat.pronunciation, cat.etymology = block_pron, block_etymology
                 categories.append(cat)
     else:
         categories = _parse_categories(quadro)
@@ -264,15 +277,19 @@ def _parse_entry_page(html: str, word: str) -> Optional[Entry]:
     syllabification = _tag_text(silab_el)
 
     # Etymology
-    etim_el = quadro.select_one("div.dolVverbeteEtim")
-    etymology = None
-    if etim_el:
-        raw = etim_el.get_text(separator=" ", strip=True)
-        raw = raw.removeprefix("Etimologia:")
-        etymology = _clean_text(raw) or None
+    etymology = _parse_etymology(quadro)
 
-    # Expressions / set phrases
-    expressions = _parse_expressions(quadro)
+    # Expressions / set phrases, of each homograph entry
+    readings: List[List[Expression]] = []
+    for block in blocks or [quadro]:
+        found = _parse_expressions(block)
+        for expression in found:
+            expression.etymology = _parse_etymology(block) or ""
+            expression.pronunciation = _tag_text(block.select_one("span.dolRegfonFonet"))
+        if found:
+            readings.append(found)
+    expressions = readings[0] if readings else []
+    other_expressions = [e for found in readings[1:] for e in found]
 
     # Inflected forms
     inflected_forms = _parse_inflected_forms(quadro)
@@ -292,6 +309,7 @@ def _parse_entry_page(html: str, word: str) -> Optional[Entry]:
         etymology=etymology,
         categories=categories,
         expressions=expressions,
+        other_expressions=other_expressions,
         inflected_forms=inflected_forms,
         audio_url=audio_url,
     )
@@ -328,6 +346,11 @@ def search(prefix: str, *, transport: Optional[Transport] = None) -> List[Search
     results: List[SearchResult] = []
     seen: set = set()
     for a in soup.select("a[href^='/dicionarios/lingua-portuguesa/']"):
+        # Skip the "Palavra em destaque" (word-of-the-day) widget: it nests a
+        # caption paragraph ahead of the word, which get_text(strip=True)
+        # would otherwise glue onto it (e.g. "Palavra em destaquefleuma").
+        if a.select_one("p.title"):
+            continue
         href: str = a["href"]
         # Only keep leaf word URLs
         path = href.removeprefix("/dicionarios/lingua-portuguesa/")

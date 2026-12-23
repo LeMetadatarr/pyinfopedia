@@ -9,7 +9,7 @@ description = "Typed Python client for Infopédia — the Portuguese language di
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "JarbasAi", email = "jarbasai@mailfence.com" }]
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = ["requests>=2.28", "beautifulsoup4>=4.11", "unblock_requests"]
 keywords = ["infopedia", "portuguese", "dictionary", "lexicon", "scraper", "nlp"]
 classifiers = [
@@ -26,8 +26,8 @@ stealth = ["curl-cffi"]
 test = ["pytest"]
 
 [project.urls]
-Homepage = "https://github.com/TigreGotico/pyinfopedia"
-Repository = "https://github.com/TigreGotico/pyinfopedia"
+Homepage = "https://github.com/LeMetadatarr/pyinfopedia"
+Repository = "https://github.com/LeMetadatarr/pyinfopedia"
 
 [tool.pytest.ini_options]
 markers = ["live: hits the live Infopédia API (network required)"]

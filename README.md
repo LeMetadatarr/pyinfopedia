@@ -1,86 +1,86 @@
 # pyinfopedia
+<!-- agent-hint
+covers: what the client does, install, one example, links
+source: pyinfopedia/__init__.py, pyinfopedia/client.py, pyproject.toml
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: docs/index.md
+-->
 
-Typed Python client for **[Infopédia](https://www.infopedia.pt/dicionarios/lingua-portuguesa/)** — the European-Portuguese dictionary by Porto Editora.
-
-Each word page is parsed into a typed `Entry`: headword, **IPA pronunciation(s)**, syllabification, etymology, grammatical categories with numbered senses, set phrases, inflected forms, and the sidebar related-word lists (synonyms, rhymes, neighbours…).
-
-Built for Portuguese NLP/lexicon work — it correctly separates **heterophonic homographs** (same spelling, different pronunciation per reading), which is what makes it useful for grapheme-to-phoneme and disambiguation tasks.
+`pyinfopedia` is a typed Python client for [Infopédia](https://www.infopedia.pt/dicionarios/lingua-portuguesa/), the European Portuguese dictionary of Porto Editora. It reads a word page into an `Entry`: pronunciations in IPA, syllables, etymology, grammatical categories with numbered senses, set phrases, forms and related words. A word with two pronunciations keeps the senses of each one apart.
 
 ## Install
 
+Python 3.11 or later.
+
 ```bash
-pip install pyinfopedia            # or: uv pip install pyinfopedia
-pip install pyinfopedia[stealth]   # + curl_cffi for Cloudflare bypass
+uv venv
+source .venv/bin/activate
+uv pip install --prerelease=allow pyinfopedia
 ```
 
-Depends on [`unblock_requests`](https://github.com/TigreGotico/unblock_requests) for transport.
+The extra `stealth` adds `curl_cffi`, which imitates a browser: `uv pip install --prerelease=allow "pyinfopedia[stealth]"`. The requests go through [`unblock_requests`](https://github.com/LeMetadatarr/unblock_requests).
 
-## Quick start
+## Example
+
+This example sends nothing to the site. A transport of its own gives a made-up page in place of the site.
 
 ```python
+from pyinfopedia import Transport, get_word
+
+
+class MadeUpPage(Transport):
+    def get_text(self, url, **kwargs):
+        return """<div class="QuadroDefinicao">
+        <h1 class="dolEntrinfoEntrada">bola</h1>
+        <div class="dolEntradaVverbete"><span class="dolRegfonFonet">ˈbɔlɐ</span>
+          <div class="dolDivisaoCatgram"><span class="dolCatgramTbcat">nome feminino</span>
+            <div class="dolCatgramAceps"><div class="dolAcepsRow"><div class="dolAcepsRightCell">
+              <span class="dolAcepsSubacep"><span class="dolSubacepTraduz">
+                <span class="dolTraduzTrad">made-up sense</span></span></span>
+            </div></div></div></div></div></div>"""
+
+
+entry = get_word("bola", transport=MadeUpPage())
+for category in entry.categories:
+    print(category.pronunciation, category.pos, category.senses[0].definition)
+```
+
+```text
+ˈbɔlɐ nome feminino made-up sense
+```
+
+With the site, leave out `transport`:
+
+```py
 import pyinfopedia
 
 entry = pyinfopedia.get_word("casa")
-print(entry.pronunciation)              # ˈkazɐ
-print(entry.categories[0].pos)          # nome feminino
-print(entry.categories[0].senses[0].definition)
-
-for r in pyinfopedia.search("cas"):     # prefix autocomplete
-    print(r.word, r.url)
+print(entry.pronunciation)
 ```
 
-## Heterophonic homographs
+## Documentation
 
-Infopédia lists one entry block **per pronunciation**; pyinfopedia keeps them
-separate, tying each grammatical category (and its senses) to the reading it
-belongs to:
+| Page | Content |
+| :--- | :--- |
+| [Index](docs/index.md) | The reading order |
+| [Lookups and models](docs/api.md) | Functions, the client and the data models |
+| [Transport](docs/transport.md) | Modes, environment variables and errors |
+| [Parsing](docs/parsing.md) | How a page maps to an `Entry` |
+| [Datasets](docs/datasets.md) | JSONL and CSV for a word list |
+| [Crawl](docs/crawling.md) | Entries for the words that the pages link to |
+| [Sense corpus](docs/corpus.md) | One row for each sense, failed words and `.bad` files |
 
-```python
-entry = pyinfopedia.get_word("sede")
-for cat in entry.categories:
-    print(cat.pronunciation, cat.pos, "->", cat.senses[0].definition)
-# ˈsɛdɨ nome feminino -> lugar onde alguém se pode sentar ou fixar   (seat / HQ)
-# ˈsedɨ nome feminino -> sensação causada pela necessidade de beber  (thirst)
-```
+## Terms
 
-The two readings carry **disjoint** senses — `corte` (cut ˈkɔɾtɨ / court ˈkoɾtɨ),
-`molho` (sauce ˈmoʎu / bundle ˈmɔʎu), `forma` (mould ˈfoɾmɐ / shape ˈfɔɾmɐ) all
-behave the same way. See [`examples/heterophones.py`](examples/heterophones.py).
+You are responsible for the terms of the site. The dictionary text belongs to Porto Editora. This is not an official client. Keep the request rate low.
 
-## Transport / Cloudflare
+## Related projects
 
-All HTTP goes through `Transport`, a wrapper over `unblock_requests.CloudflareSession`.
-Pick a mode when the default is blocked:
+- [`unblock_requests`](https://github.com/LeMetadatarr/unblock_requests), the transport of this client
+- [`pyportaldalingua`](https://github.com/LeMetadatarr/pyportaldalingua), another Portuguese dictionary
+- [`pywiktionary`](https://github.com/LeMetadatarr/pywiktionary), a Wiktionary client
 
-```python
-from pyinfopedia import Infopedia
-client = Infopedia(mode="curl_cffi")                                   # impersonate a browser
-client = Infopedia(mode="flaresolverr",
-                   flaresolverr_url="http://192.168.1.116:8191")        # FlareSolverr
-```
+## Licence
 
-Modes: `requests` · `curl_cffi` · `flaresolverr` · `wayback`.
-
-## Verbs
-
-```python
-from pyinfopedia import get_verb
-conj = get_verb("jogar")
-print(conj.first_person_singular())     # jogo
-print(conj.present_indicative())
-```
-
-## Datasets
-
-`pyinfopedia.dataset` exports JSONL/CSV for a word list — see
-[`examples/build_dataset.py`](examples/build_dataset.py).
-
-## Development
-
-```bash
-pytest -m "not live"            # offline parser/model tests (HTML fixtures)
-PYINFOPEDIA_FLARESOLVERR=http://host:8191 pytest -m live    # hit the live site
-```
-
-Apache-2.0 · `JarbasAi <jarbasai@mailfence.com>`. Data belongs to Porto Editora /
-Infopédia; this is an unofficial client — respect their terms and rate limits.
+Apache-2.0.
