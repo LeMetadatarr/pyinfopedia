@@ -1,54 +1,55 @@
 # Transport
+<!-- agent-hint
+covers: Transport, modes, environment variables, errors, custom transport
+source: pyinfopedia/transport.py
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: api.md
+-->
 
-All HTTP goes through `Transport`, a thin wrapper over
-`unblock_requests.CloudflareSession`. Infopédia sits behind Cloudflare, so the
-transport chooses how requests are made and how the challenge is handled.
-
-```python
-from pyinfopedia import Transport, get_word
-
-t = Transport(mode="curl_cffi")
-entry = get_word("casa", transport=t)
-```
+All requests go through `Transport`, a wrapper over `unblock_requests.CloudflareSession`. A Cloudflare check of the site can block a request. The mode selects how the request goes.
 
 ## Modes
 
-| mode | how it fetches |
-|---|---|
-| `requests` | plain `requests` session |
-| `curl_cffi` | browser-impersonating TLS via `curl_cffi` (install `pyinfopedia[stealth]`) |
-| `flaresolverr` | delegates to a running [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance |
-| `wayback` | reads the page from the Wayback Machine |
+| `mode` | How it fetches |
+| :--- | :--- |
+| `requests` | Plain `requests` |
+| `curl_cffi` | Browser imitation with `curl_cffi`, extra `stealth` |
+| `flaresolverr` | Through a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) server |
+| `wayback` | The page from the Wayback Machine, which has only archived pages |
+| `None` (default) | `unblock_requests` chooses |
 
-`mode=None` lets `unblock_requests` pick its default strategy.
+Another value raises `ValueError`.
 
-## Constructor
+```py
+from pyinfopedia import Transport, get_word
 
-```python
-Transport(
-    *,
-    mode: str | None = None,
-    flaresolverr_url: str | None = None,
-    flaresolverr_timeout_ms: int | None = None,
-    wayback_fallback: bool | None = None,
-)
+transport = Transport(mode="flaresolverr", flaresolverr_url="http://host:8191")
+entry = get_word("casa", transport=transport)
 ```
 
-For `flaresolverr`, point at the instance:
+The arguments are keyword-only: `Transport(*, mode=None, flaresolverr_url=None, flaresolverr_timeout_ms=None, wayback_fallback=None)`.
 
-```python
-t = Transport(mode="flaresolverr", flaresolverr_url="http://host:8191")
-```
+## Environment variables
 
-## Default transport
+The session uses the prefix `PYINFOPEDIA`. An argument wins over its variable.
 
-`default_transport()` returns the transport used when a lookup is called without
-an explicit `transport=`. The `Infopedia` client builds and reuses one transport
-for all its calls.
+| Variable | Effect |
+| :--- | :--- |
+| `PYINFOPEDIA_TRANSPORT` | Mode |
+| `PYINFOPEDIA_FLARESOLVERR_URL` | Server of FlareSolverr, which also selects that mode |
+| `PYINFOPEDIA_FLARESOLVERR_TIMEOUT` | Time for one solve, in milliseconds |
+| `PYINFOPEDIA_WAYBACK_FALLBACK` | Use the archive when a live request is blocked |
 
-## Choosing a mode
+The other variables of [`unblock_requests`](https://github.com/LeMetadatarr/unblock_requests) work with the same prefix.
 
-- `curl_cffi` is usually enough to pass the Cloudflare check from a normal host.
-- `flaresolverr` is the most robust when the check is strict; it needs a separate
-  FlareSolverr service.
-- `wayback` avoids the live site entirely but only sees archived pages.
+The scripts in [examples/](../examples) and the live tests read another name, `PYINFOPEDIA_FLARESOLVERR`.
+
+## Behavior
+
+A request has a time limit of 30 seconds. A status of 400 or above raises `requests.HTTPError`. `default_transport()` gives the transport of a call without `transport=`, made one time.
+
+`get_text(url, *, params=None, timeout=30)` and `get_json(url, *, params=None, timeout=30)` fetch a page. A subclass that replaces `get_text` can serve saved pages, as in the examples.
+
+---
+[← Prev](api.md) · [Home](index.md) · [Next →](parsing.md)
