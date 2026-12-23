@@ -16,19 +16,33 @@ from pyinfopedia.transport import Transport
 logger = logging.getLogger("pyinfopedia.dataset")
 
 
+def free_path(path: Path, suffix: str) -> Path:
+    """``<path><suffix>``, or ``<path><suffix>.1``, ``.2``, ... that no file has."""
+    aside, n = path.with_name(path.name + suffix), 0
+    while aside.exists():
+        n += 1
+        aside = path.with_name(f"{path.name}{suffix}.{n}")
+    return aside
+
+
 class LazyOutput:
     """A text file that opens at the first write. Without *append* the earlier
-    file then becomes ``<name>.old``, so a run that gets nothing leaves it."""
+    file then becomes ``<name>.old`` (``kept``), so a run that gets nothing
+    leaves it. Only a file with content moves: a pipe stays, and so does a link."""
 
     def __init__(self, path: Path, append: bool, newline: Optional[str] = None):
         self.path, self.append, self.newline = path, append, newline
         self._fh = None
+        self.kept: Optional[Path] = None
 
     def write(self, text: str) -> int:
         if self._fh is None:
-            if not self.append and self.path.exists():
-                self.path.replace(self.path.with_name(self.path.name + ".old"))
-            self._fh = open(self.path, "a" if self.append else "w", encoding="utf-8", newline=self.newline)
+            path = self.path
+            if not self.append and path.is_file() and path.stat().st_size:
+                path = path.resolve()
+                self.kept = free_path(path, ".old")
+                path.replace(self.kept)
+            self._fh = open(path, "a" if self.append else "w", encoding="utf-8", newline=self.newline)
         return self._fh.write(text)
 
     def flush(self) -> None:
@@ -41,7 +55,7 @@ class LazyOutput:
     def __exit__(self, exc_type, *_) -> None:
         if self._fh is not None:
             self._fh.close()
-        elif exc_type is None:
+        elif exc_type is None and not self.path.exists():
             self.path.touch()
 
 

@@ -18,7 +18,7 @@ python -m pyinfopedia.corpus --output corpus.jsonl --max-words 2000
 | `--output` | `infopedia_corpus.jsonl` | Output file |
 | `--max-words` | `5000` | Stop at this number of words with an entry. The words that the file already has count too |
 | `--delay` | `2.0` | Seconds between requests |
-| `--no-resume` | off | Start again. The first new row replaces the output file, and the earlier file stays as `<output>.old`. A run without a row leaves the file as it was. The list of failed words is dropped |
+| `--no-resume` | off | Start again. The first new row replaces the output file, and the earlier file stays as `<output>.old`, or `.old.1`, `.old.2` when that name is taken. Its list of failed words moves to `<output>.old.failed.json`. A run without a row leaves the file as it was, and adds its failed words to the list. A pipe or a symbolic link as output stays one |
 | `--crawl` | off | More link discovery, every tenth word, with the `sitemapper` of LeMetadatarr. Without it, the option does nothing |
 
 The function is `bfs_build_corpus(seeds, output, *, max_words=5000, resume=True, delay=2.0, use_crawl=True)`. It returns the number of new rows. The builder has no transport options. Set the [variables](transport.md) of the prefix `PYINFOPEDIA`.
@@ -47,6 +47,8 @@ No entry page for <word>, kept for the next run
 The last line of the run counts them as errors. The words are in `<output>.failed.json`, a JSON list. An HTTP 404 of the dictionary also gives a `Fetch err` line and counts as an error, but the word is not kept, because the dictionary has answered. The next run that resumes asks for these words first, also when the file already has `--max-words` words. No limit removes a word: while the page fails, the word stays in the list. A word leaves the list when its rows are in the corpus, or when the dictionary answers that it has no entry: HTTP 404, or its "no entry" page.
 
 To stop the requests for a word, remove it from the file. A link on another page can bring it back into the queue. A seed word without rows is also requested in each run that is below the limit.
+
+A corpus that an earlier version built can have the etymology of another reading on a row. To correct it, build it again with `--no-resume`.
 
 ## `.bad` files
 

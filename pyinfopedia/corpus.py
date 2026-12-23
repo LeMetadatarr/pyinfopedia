@@ -25,7 +25,7 @@ from urllib.parse import quote, unquote
 from bs4 import BeautifulSoup
 
 from pyinfopedia.client import get_word, is_unknown_word, _clean_text
-from pyinfopedia.dataset import LazyOutput
+from pyinfopedia.dataset import LazyOutput, free_path
 from pyinfopedia.models import Entry
 from pyinfopedia.transport import default_transport
 
@@ -217,10 +217,7 @@ def _load_failed(path: Path) -> Dict[str, None]:
     try:
         return dict.fromkeys(json.loads(path.read_text(encoding="utf-8")))
     except (ValueError, TypeError) as exc:
-        aside, n = path.with_name(path.name + ".bad"), 0
-        while aside.exists():
-            n += 1
-            aside = path.with_name(f"{path.name}.bad.{n}")
+        aside = free_path(path, ".bad")
         path.replace(aside)
         logger.warning("Cannot read %s (%s), moved to %s", path, exc, aside)
         return {}
@@ -257,7 +254,8 @@ def bfs_build_corpus(
     A word whose request fails goes into ``<output>.failed.json``, and the next
     run that resumes asks for it first, also when *max_words* is reached.
     A run that does not resume keeps the earlier file as ``<output>.old`` from
-    its first row on; without a row it leaves the file as it was.
+    its first row on, and its failed list as ``<output>.old.failed.json``;
+    without a row it leaves both, and adds its failed words to the list.
 
     Returns the number of *new* rows written.
     """
@@ -315,12 +313,15 @@ def bfs_build_corpus(
 
     failed_path = out.with_name(out.name + ".failed.json")
     failed: Dict[str, None] = {}  # words whose request failed, in order
-    if resume and failed_path.exists():
-        failed = _load_failed(failed_path)
-        queue.extendleft(reversed(failed))
-        # a word can have rows and still be in the file after a kill
-        seen_words.difference_update(failed)
-    _save_failed(failed_path, failed)  # a run without resume drops the old list
+    earlier: Dict[str, None] = {}  # without resume: the list of the earlier file
+    if failed_path.exists():
+        if resume:
+            failed = _load_failed(failed_path)
+            queue.extendleft(reversed(failed))
+            # a word can have rows and still be in the file after a kill
+            seen_words.difference_update(failed)
+        else:
+            earlier = _load_failed(failed_path)
 
     retry = set(failed)
     n_new = 0
@@ -344,7 +345,7 @@ def bfs_build_corpus(
                     failed.pop(word, None)
                 else:
                     failed[word] = None
-                _save_failed(failed_path, failed)
+                _save_failed(failed_path, {**earlier, **failed})
                 time.sleep(delay)
                 continue
 
@@ -360,27 +361,34 @@ def bfs_build_corpus(
                     logger.warning("No entry page for %s, kept for the next run", word)
                     n_errors += 1
                     failed[word] = None
-                    _save_failed(failed_path, failed)
+                    _save_failed(failed_path, {**earlier, **failed})
                 elif word in failed:
                     del failed[word]
-                    _save_failed(failed_path, failed)
+                    _save_failed(failed_path, {**earlier, **failed})
                 time.sleep(delay)
                 continue
 
             # Write sense rows
-            rows = entry_to_sense_rows(entry)
-            for row in rows:
-                rid: str = row["id"]
-                if rid in seen_ids:
-                    continue
-                seen_ids.add(rid)
-                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-                n_new += 1
+            rows = []
+            for row in entry_to_sense_rows(entry):
+                if row["id"] not in seen_ids:
+                    seen_ids.add(row["id"])
+                    rows.append(row)
+            if rows:
+                # one call: a kill must not leave a part of the word, which then counts as done
+                fh.write("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+                fh.flush()  # the rows are on disk before the word leaves the file
+                n_new += len(rows)
+                if earlier:  # the first row has moved the earlier file aside
+                    aside = (free_path(fh.kept, ".failed.json") if fh.kept
+                             else free_path(out, ".old.failed.json"))
+                    _save_failed(aside, earlier)
+                    earlier = {}
+                    _save_failed(failed_path, failed)
 
             if word in failed:
-                fh.flush()  # the rows are on disk before the word leaves the file
                 del failed[word]
-                _save_failed(failed_path, failed)
+                _save_failed(failed_path, {**earlier, **failed})
 
             n_words += 1
 

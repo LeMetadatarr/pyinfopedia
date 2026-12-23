@@ -36,7 +36,7 @@ def _suggest_url(prefix: str) -> str:
 def is_unknown_word(exc: BaseException) -> bool:
     """Whether *exc* is the 404 of the dictionary: an answer, not a failure."""
     return (isinstance(exc, requests.HTTPError) and exc.response is not None
-            and exc.response.status_code == 404 and exc.response.url.startswith(BASE_URL))
+            and exc.response.status_code == 404 and (exc.response.url or "").startswith(BASE_URL))
 
 
 def _tag_text(tag: Optional[Tag], strip: bool = True) -> Optional[str]:
