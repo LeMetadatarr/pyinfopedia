@@ -327,10 +327,10 @@ def test_a_page_that_is_no_entry_page_stays_in_the_frontier(tmp_path, capsys):
 
 
 def test_a_word_that_has_no_entry_is_not_asked_again(tmp_path):
-    word = "xyzzyqwerty"
+    word = "casaxyzabc"
     assert _is_no_entry_page(NO_ENTRY, word)
     _run([word, "nada"], tmp_path, _Pages(**{word: NO_ENTRY, "nada": 404}))
-    assert _state(tmp_path) == {"seen": ["nada", word], "frontier": []}
+    assert _state(tmp_path) == {"seen": [word, "nada"], "frontier": []}
 
 
 def _build(tmp_path, monkeypatch, site, seeds, **kw):

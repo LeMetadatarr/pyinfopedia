@@ -22,10 +22,10 @@ from pathlib import Path
 from typing import Deque, Dict, List, Optional, Set
 from urllib.parse import quote, unquote
 
-import requests
 from bs4 import BeautifulSoup
 
-from pyinfopedia.client import get_word, _clean_text
+from pyinfopedia.client import get_word, is_unknown_word, _clean_text
+from pyinfopedia.dataset import LazyOutput
 from pyinfopedia.models import Entry
 from pyinfopedia.transport import default_transport
 
@@ -255,7 +255,9 @@ def bfs_build_corpus(
     """BFS: process seeds, extract related words, repeat until *max_words*.
 
     A word whose request fails goes into ``<output>.failed.json``, and the next
-    run that resumes asks for it first.
+    run that resumes asks for it first, also when *max_words* is reached.
+    A run that does not resume keeps the earlier file as ``<output>.old`` from
+    its first row on; without a row it leaves the file as it was.
 
     Returns the number of *new* rows written.
     """
@@ -320,14 +322,14 @@ def bfs_build_corpus(
         seen_words.difference_update(failed)
     _save_failed(failed_path, failed)  # a run without resume drops the old list
 
-    mode = "a" if resume and out.exists() else "w"
+    retry = set(failed)
     n_new = 0
     n_errors = 0
     n_words = len(seen_words)
     tport = default_transport()
 
-    with open(out, mode, encoding="utf-8") as fh:
-        while queue and n_words < max_words:
+    with LazyOutput(out, append=resume) as fh:
+        while queue and (n_words < max_words or queue[0] in retry):
             word = queue.popleft()
             if word in seen_words:
                 continue
@@ -338,9 +340,7 @@ def bfs_build_corpus(
             except Exception as exc:
                 logger.warning("Fetch err %s: %s", word, exc)
                 n_errors += 1
-                # a 404 of the dictionary is an answer, not a failure
-                if (isinstance(exc, requests.HTTPError) and exc.response.status_code == 404
-                        and exc.response.url.startswith(BASE_URL)):
+                if is_unknown_word(exc):
                     failed.pop(word, None)
                 else:
                     failed[word] = None

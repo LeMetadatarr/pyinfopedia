@@ -4,6 +4,7 @@ import re
 from typing import List, Optional
 from urllib.parse import quote
 
+import requests
 from bs4 import BeautifulSoup, Tag
 
 from pyinfopedia.models import (
@@ -30,6 +31,12 @@ def _word_url(word: str) -> str:
 
 def _suggest_url(prefix: str) -> str:
     return f"{BASE_URL}{DICT_PATH}/sugestao-pesquisa/{quote(prefix, safe='')}"
+
+
+def is_unknown_word(exc: BaseException) -> bool:
+    """Whether *exc* is the 404 of the dictionary: an answer, not a failure."""
+    return (isinstance(exc, requests.HTTPError) and exc.response is not None
+            and exc.response.status_code == 404 and exc.response.url.startswith(BASE_URL))
 
 
 def _tag_text(tag: Optional[Tag], strip: bool = True) -> Optional[str]:
