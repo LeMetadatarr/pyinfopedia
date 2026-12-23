@@ -202,6 +202,13 @@ def entry_to_sense_rows(entry: Entry) -> List[Dict]:
     return rows
 
 
+def _save_failed(path: Path, failed: Dict[str, None]) -> None:
+    if failed:
+        path.write_text(json.dumps(list(failed), ensure_ascii=False), encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
+
+
 def bfs_build_corpus(
     seeds: List[str],
     output: str,
@@ -212,6 +219,9 @@ def bfs_build_corpus(
     use_crawl: bool = True,
 ) -> int:
     """BFS: process seeds, extract related words, repeat until *max_words*.
+
+    A word whose request fails goes into ``<output>.failed.json``, and the next
+    run that resumes asks for it first.
 
     Returns the number of *new* rows written.
     """
@@ -267,6 +277,13 @@ def bfs_build_corpus(
         # Reset seen_words so they get processed again (we only need their links)
         seen_words.clear()
 
+    failed_path = out.with_name(out.name + ".failed.json")
+    failed: Dict[str, None] = {}  # words whose request failed, in order
+    if resume and failed_path.exists():
+        failed = dict.fromkeys(json.loads(failed_path.read_text(encoding="utf-8")))
+        queue.extendleft(reversed(failed))
+    _save_failed(failed_path, failed)  # a run without resume drops the old list
+
     mode = "a" if resume and out.exists() else "w"
     n_new = 0
     n_errors = 0
@@ -285,8 +302,13 @@ def bfs_build_corpus(
             except Exception as exc:
                 logger.warning("Fetch err %s: %s", word, exc)
                 n_errors += 1
+                failed[word] = None
+                _save_failed(failed_path, failed)
                 time.sleep(delay)
                 continue
+            if word in failed:
+                del failed[word]
+                _save_failed(failed_path, failed)
 
             found_words = _extract_word_urls_from_html(raw)
 

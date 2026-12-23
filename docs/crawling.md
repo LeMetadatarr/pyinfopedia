@@ -33,6 +33,10 @@ it again. The last line of a run gives the number of failed words. A seed word
 that you give and that the state does not hold is added to the frontier. A run
 without `--seeds` adds no word to an existing state.
 
+## Sense corpus
+
+`python -m pyinfopedia.corpus --output corpus.jsonl` writes one row for each sense. A word whose request fails goes into `corpus.jsonl.failed.json`. The next run that resumes asks for these words first. A word leaves the file when its request succeeds.
+
 ## Output
 
 `--out` is JSONL, one parsed entry per line (`Entry.to_dict()` plus a stable
