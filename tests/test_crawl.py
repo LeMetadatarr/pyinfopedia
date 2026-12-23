@@ -1,7 +1,9 @@
 """Offline tests for the crawl and for the sense rows of the corpus builder."""
 import json
 import pathlib
+import urllib.parse
 
+import pytest
 import requests
 
 from pyinfopedia.client import _parse_entry_page
@@ -95,3 +97,181 @@ def test_an_old_corpus_file_gets_no_second_row_for_a_sense(tmp_path, monkeypatch
     written = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert len(written) > len(old)  # the senses that the old ids dropped
     assert sorted(map(str, keys(written))) == sorted(map(str, keys(rows)))
+
+
+def _no_entry(word):
+    page = (FIXTURES / "notfound.html").read_text(encoding="utf-8")
+    return page.replace("casaxyzabc", word)
+
+
+def test_the_corpus_builder_fetches_a_failed_word_again(tmp_path, monkeypatch):
+    html = (FIXTURES / "sede.html").read_text(encoding="utf-8")
+    asked, broken = [], {"rio"}
+
+    class Pages:
+        def get_text(self, url, **kw):
+            word = url.rsplit("/", 1)[1]
+            asked.append(word)
+            if word in broken:
+                raise requests.ConnectionError("down")
+            return html if word == "sede" else _no_entry(word)
+
+    monkeypatch.setattr("pyinfopedia.corpus.default_transport", Pages)
+    monkeypatch.setattr("pyinfopedia.corpus._extract_word_urls_from_html", lambda page: set())
+    out = tmp_path / "corpus.jsonl"
+    failed = tmp_path / "corpus.jsonl.failed.json"
+
+    def run(seeds):
+        asked.clear()
+        bfs_build_corpus(seeds, str(out), delay=0, use_crawl=False)
+        return asked
+
+    assert run(["sede", "rio"]) == ["sede", "rio"]
+    assert json.loads(failed.read_text(encoding="utf-8")) == ["rio"]
+    # the failed word comes first, and the known words are still expanded
+    assert run(["sede"]) == ["rio", "sede"]
+    assert json.loads(failed.read_text(encoding="utf-8")) == ["rio"]
+    broken.clear()
+    assert run(["sede"]) == ["rio", "sede"]
+    assert not failed.exists()
+
+
+def _words(monkeypatch, tmp_path, answers=None):
+    """Run the corpus builder on fake pages; *answers* maps a word to an error."""
+    html = (FIXTURES / "sede.html").read_text(encoding="utf-8")
+    answers = {} if answers is None else answers
+    asked = []
+
+    class Pages:
+        def get_text(self, url, **kw):
+            word = url.rsplit("/", 1)[1]
+            asked.append(word)
+            word = urllib.parse.unquote(word)
+            if word in answers:
+                raise answers[word]
+            return html if word == "sede" else _no_entry(word)
+
+    monkeypatch.setattr("pyinfopedia.corpus.default_transport", Pages)
+    monkeypatch.setattr("pyinfopedia.corpus._extract_word_urls_from_html", lambda page: set())
+    out = tmp_path / "corpus.jsonl"
+
+    def run(*seeds):
+        asked.clear()
+        bfs_build_corpus(list(seeds), str(out), delay=0, use_crawl=False)
+        return asked
+
+    return run, out, tmp_path / "corpus.jsonl.failed.json"
+
+
+def test_a_recovered_word_stays_until_its_rows_are_written(tmp_path, monkeypatch):
+    run, out, failed = _words(monkeypatch, tmp_path)
+    failed.write_text('["sede"]', encoding="utf-8")
+
+    def broken(entry):
+        raise KeyError("parser")
+
+    monkeypatch.setattr("pyinfopedia.corpus.entry_to_sense_rows", broken)
+    with pytest.raises(KeyError):
+        run("sede")
+    assert json.loads(failed.read_text(encoding="utf-8")) == ["sede"]
+
+
+def test_the_rows_are_on_disk_when_the_word_leaves_the_file(tmp_path, monkeypatch):
+    run, out, failed = _words(monkeypatch, tmp_path)
+    failed.write_text('["sede"]', encoding="utf-8")
+    remove, seen = pathlib.Path.unlink, []
+
+    def unlink(path, *a, **kw):
+        if path == failed:
+            seen.append(out.stat().st_size)
+        return remove(path, *a, **kw)
+
+    monkeypatch.setattr(pathlib.Path, "unlink", unlink)
+    run("sede")
+    assert seen == [out.stat().st_size] and seen[0] > 0
+
+
+def test_a_word_with_rows_that_is_still_in_the_file_is_fetched_again(tmp_path, monkeypatch):
+    run, out, failed = _words(monkeypatch, tmp_path)
+    run("sede")
+    rows = out.read_text(encoding="utf-8")
+    failed.write_text('["sede"]', encoding="utf-8")  # a kill before the removal
+    assert run("outro") == ["sede", "outro"]
+    assert not failed.exists()
+    assert out.read_text(encoding="utf-8") == rows
+
+
+def test_a_failed_write_keeps_the_old_list(tmp_path, monkeypatch):
+    run, out, failed = _words(monkeypatch, tmp_path,
+                              {"mar": requests.ConnectionError("down")})
+    failed.write_text('["mar"]', encoding="utf-8")
+    write = pathlib.Path.write_text
+
+    def cut(path, text, **kw):
+        write(path, text[:3], **kw)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pathlib.Path, "write_text", cut)
+    with pytest.raises(OSError):
+        run("sede")
+    assert failed.read_bytes() == b'["mar"]'
+
+
+@pytest.mark.parametrize("damage", [b'["ri', b"\xff", b"5"])
+def test_a_damaged_list_is_put_aside(tmp_path, monkeypatch, caplog, damage):
+    run, out, failed = _words(monkeypatch, tmp_path)
+    failed.write_bytes(damage)
+    assert run("sede") == ["sede"]
+    assert (tmp_path / "corpus.jsonl.failed.json.bad").read_bytes() == damage
+    assert "corpus.jsonl.failed.json" in caplog.text
+    assert not failed.exists()
+
+
+@pytest.mark.parametrize("address, left", [
+    ("https://www.infopedia.pt/x", None), ("http://127.0.0.1:8191/v1", ["rio"]),
+])
+def test_a_404_of_the_dictionary_is_an_answer(tmp_path, monkeypatch, address, left):
+    response = requests.Response()
+    response.status_code, response.url = 404, address
+    run, out, failed = _words(monkeypatch, tmp_path,
+                              {"rio": requests.HTTPError("404", response=response)})
+    failed.write_text('["rio"]', encoding="utf-8")
+    run("sede")
+    assert (json.loads(failed.read_text()) if failed.exists() else None) == left
+
+
+MAINTENANCE = "<html><body><h1>Em manutenção</h1></body></html>"
+
+
+@pytest.mark.parametrize("page", ["", MAINTENANCE, _no_entry("outra")])
+@pytest.mark.parametrize("listed", [["rio"], []], ids=["recovered", "fresh"])
+def test_only_the_no_entry_page_answers_for_a_word(tmp_path, monkeypatch, caplog, page, listed):
+    run, out, failed = _words(monkeypatch, tmp_path)
+
+    class Pages:
+        def get_text(self, url, **kw):
+            return page
+
+    monkeypatch.setattr("pyinfopedia.corpus.default_transport", Pages)
+    if listed:
+        failed.write_text(json.dumps(listed), encoding="utf-8")
+    run("rio")
+    assert json.loads(failed.read_text(encoding="utf-8")) == ["rio"]
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == [
+        "No entry page for rio, kept for the next run"]
+
+
+def test_the_no_entry_page_takes_a_word_out(tmp_path, monkeypatch):
+    run, out, failed = _words(monkeypatch, tmp_path)
+    failed.write_text('["maçã"]', encoding="utf-8")
+    assert run("rio") == ["ma%C3%A7%C3%A3", "rio"]
+    assert not failed.exists()
+
+
+def test_a_second_damaged_list_keeps_the_first(tmp_path, monkeypatch):
+    run, out, failed = _words(monkeypatch, tmp_path)
+    for damage in (b"first", b"second", b"third"):
+        failed.write_bytes(damage)
+        run("sede")
+    assert [(tmp_path / f"corpus.jsonl.failed.json.{n}").read_bytes()
+            for n in ("bad", "bad.1", "bad.2")] == [b"first", b"second", b"third"]
