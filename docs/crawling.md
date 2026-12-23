@@ -35,7 +35,7 @@ without `--seeds` adds no word to an existing state.
 
 ## Sense corpus
 
-`python -m pyinfopedia.corpus --output corpus.jsonl` writes one row for each sense. A word whose request fails goes into `corpus.jsonl.failed.json`. The next run that resumes asks for these words first. A word leaves the file when its rows are in the corpus, or when the dictionary answers 404. A list that cannot be read moves to `corpus.jsonl.failed.json.bad`, and the run continues.
+`python -m pyinfopedia.corpus --output corpus.jsonl` writes one row for each sense. A word whose request fails goes into `corpus.jsonl.failed.json`. The next run that resumes asks for these words first. A word leaves the file when its rows are in the corpus, or when the dictionary answers that it has no entry: HTTP 404, or its "no entry" page. Any other page without an entry, such as a maintenance page, is a failure: the word goes into the file and the log names it. A list that cannot be read moves to `corpus.jsonl.failed.json.bad`, then `.bad.1`, and the run continues.
 
 ## Output
 

@@ -216,10 +216,25 @@ def _load_failed(path: Path) -> Dict[str, None]:
     try:
         return dict.fromkeys(json.loads(path.read_text(encoding="utf-8")))
     except (ValueError, TypeError) as exc:
-        aside = path.with_name(path.name + ".bad")
+        aside, n = path.with_name(path.name + ".bad"), 0
+        while aside.exists():
+            n += 1
+            aside = path.with_name(f"{path.name}.bad.{n}")
         path.replace(aside)
         logger.warning("Cannot read %s (%s), moved to %s", path, exc, aside)
         return {}
+
+
+def _is_no_entry_page(html: str, word: str) -> bool:
+    """Whether the site says that *word* has no entry.
+
+    Its page has the word of the day and links to the address of *word*. A
+    maintenance or block page has neither.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    own = f"{DICT_PATH}/{word}#"
+    return (soup.select_one("a p.title") is not None
+            and any(unquote(a["href"]) == own for a in soup.select("a[href]")))
 
 
 def bfs_build_corpus(
@@ -335,7 +350,12 @@ def bfs_build_corpus(
                 for fw in found_words:
                     if fw not in seen_words:
                         queue.append(fw)
-                if word in failed:
+                if not _is_no_entry_page(raw, word):
+                    logger.warning("No entry page for %s, kept for the next run", word)
+                    n_errors += 1
+                    failed[word] = None
+                    _save_failed(failed_path, failed)
+                elif word in failed:
                     del failed[word]
                     _save_failed(failed_path, failed)
                 time.sleep(delay)
