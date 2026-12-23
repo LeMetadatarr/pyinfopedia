@@ -1,11 +1,12 @@
 """A run that stops in the middle of a row loses no row (offline)."""
 import errno
 import json
+import tracemalloc
 
 import pytest
 
 import pyinfopedia.corpus as corpus
-from pyinfopedia.dataset import LazyOutput, export_jsonl
+from pyinfopedia.dataset import LazyOutput, end_last_line, export_jsonl
 from pyinfopedia.models import Entry, InflectedForm
 
 
@@ -79,3 +80,36 @@ def test_an_output_without_a_place_for_the_list_still_gets_its_rows(tmp_path, mo
     monkeypatch.setattr(corpus, "_save_failed", refuse)  # as for /dev/stdout
     _run(tmp_path / "c.jsonl", ["rio"])
     assert _forms(tmp_path / "c.jsonl") == ["rioa", "riob", "rioc"]
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EDQUOT])
+def test_a_disk_that_is_full_at_the_failed_list_gets_no_part_of_a_word(tmp_path, monkeypatch, site, code):
+    out, write, save = tmp_path / "c.jsonl", LazyOutput.write, corpus._save_failed
+
+    def no_space(*args):
+        raise OSError(code, "No space left on device")
+
+    def half(self, text):  # a part of the rows still fits
+        write(self, text[:len(text) // 2])
+        self.flush()
+        no_space()
+
+    monkeypatch.setattr(corpus, "_save_failed", lambda path, failed: no_space() if failed else save(path, failed))
+    monkeypatch.setattr(LazyOutput, "write", half)
+    with pytest.raises(OSError):
+        _run(out, ["casa"])
+    monkeypatch.setattr(corpus, "_save_failed", save)
+    monkeypatch.setattr(LazyOutput, "write", write)
+    _run(out, ["casa", "rio"])
+    assert _forms(out) == ["casaa", "casab", "casac", "rioa", "riob", "rioc"]
+
+
+def test_the_last_line_is_found_without_reading_the_whole_file(tmp_path):
+    out = tmp_path / "c.jsonl"
+    row = b'{"word": "' + b"a" * 1000 + b'"}\n'
+    out.write_bytes(row * 20000 + b'{"word": "' + b"b" * 200000)  # 20 MB, a cut line of 200 kB
+    tracemalloc.start()
+    end_last_line(out)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert out.stat().st_size == len(row) * 20000 and peak < 2_000_000
