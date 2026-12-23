@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1a1](https://github.com/LeMetadatarr/pyinfopedia/tree/1.0.1a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/1.0.0a1...1.0.1a1)
+
+**Merged pull requests:**
+
+- fix: fetch a failed word again and give each sense its own id [\#15](https://github.com/LeMetadatarr/pyinfopedia/pull/15) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.0.0a1](https://github.com/LeMetadatarr/pyinfopedia/tree/1.0.0a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/0.0.2a1...1.0.0a1)
