@@ -1,60 +1,68 @@
-# How parsing works
+# Parsing
+<!-- agent-hint
+covers: page structure, readings with their own IPA, parser rules, IPA notation
+source: pyinfopedia/client.py, tests/fixtures/sede.html, tests/fixtures/corte.html
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: api.md
+-->
 
-A word page (`/dicionarios/lingua-portuguesa/<word>`) is parsed by
-`client._parse_entry_page(html, word)` into an `Entry`.
+The parser reads the page of a word, `/dicionarios/lingua-portuguesa/<word>`.
 
-## Page structure → model
+| Part of the page | Field |
+| :--- | :--- |
+| `div.QuadroDefinicao` (the first one) | `Entry` |
+| `h1.dolEntrinfoEntrada` | `word` |
+| `div.dolEntradaVverbete`, one for each reading | The pronunciation and its categories |
+| `span.dolRegfonFonet` | IPA of that block |
+| `div.dolDivisaoCatgram`, `span.dolCatgramTbcat` | `GrammaticalCategory`, `pos` |
+| `div.dolAcepsRow`, `div.dolAcepsNum`, `div.dolAcepsRightCell` | `Sense`, its number, definition and synonyms |
+| `span.dolSilab` | `syllabification` |
+| `div.dolVverbeteEtim` | `etymology` |
+| `div.dolVverbeteLexeger` | `expressions` |
+| `div.QuadroAnamorfs` | `inflected_forms` |
+| `div.dolRelacoes` | `relations` |
 
-```
-div.QuadroDefinicao                      → Entry
-  h1.dolEntrinfoEntrada                  → Entry.word
-  div.dolEntradaVverbete   (one per reading / pronunciation)
-    span.dolRegfonFonet                  → pronunciation (IPA) for this block
-    div.dolDivisaoCatgram                → GrammaticalCategory
-      span.dolCatgramTbcat               → pos  ("nome feminino", "verbo", …)
-      div.dolCatgramAceps
-        div.dolAcepsRow      (one per sense)   → Sense
-          div.dolAcepsNum span           → Sense.number
-          div.dolAcepsRightCell …Traduz  → Sense.definition (+ synonyms)
-  div.dolSilab                           → syllabification
-  div.dolVverbeteEtim                    → etymology
-  div.dolVverbeteLexeger                 → expressions (set phrases)
-  div.QuadroAnamorfs                     → inflected_forms
-```
+## Words with two pronunciations
 
-The sidebar related-word lists (synonyms, translations, rhymes, neighbours,
-look-alikes, related, "people also searched") are parsed by `_parse_relations`
-into `Entry.relations`.
+The site gives one block for each pronunciation, and each category has the `pronunciation` of its block. For example, `sede` has `ˈsɛd(ə)` (a seat) and `ˈsed(ə)` (thirst). `corte` has `ˈkɔrt(ə)` and `ˈkort(ə)`.
 
-## Heterophones: one block per pronunciation
+One pronunciation can have several categories: `ˈkɔrt(ə)` of `corte` has masculine and feminine nouns. Collect them into a list for each pronunciation, so a later one does not replace an earlier one.
 
-Infopédia renders a homograph as **multiple `div.dolEntradaVverbete` blocks**,
-each with its own `dolRegfonFonet` IPA and its own categories. The parser tags
-every `GrammaticalCategory` with `pronunciation = <its block's IPA>`, so a reader
-can group senses by reading:
-
-```python
-by_pron = {}
-for cat in entry.categories:
-    by_pron.setdefault(cat.pronunciation, []).append(cat)
+```py
+by_pronunciation = {}
+for category in entry.categories:
+    by_pronunciation.setdefault(category.pronunciation, []).append(category)
 ```
 
-This is what keeps `sede` (ˈsɛdɨ seat / ˈsedɨ thirst) from merging into one blob.
+## Rules of the parser
 
-## Gotchas the parser handles
-
-- **Unnumbered senses.** Single-definition entries omit `dolAcepsNum`. The parser
-  falls back to the row ordinal so the definition is still captured (otherwise
-  words like `dobro`, `adorno`, `logro` would parse with empty senses).
-- **Multiple categories per pronunciation.** A reading can have several
-  `dolDivisaoCatgram` (e.g. `corte` ˈkɔɾtɨ has both a masculine "cut" noun and a
-  feminine "pen/sty" noun). Group by pronunciation **and aggregate** — do not key
-  a dict on pronunciation alone or later categories overwrite earlier ones.
+- A sense without a number takes its position in the list, as in `dobro`.
+- A sense that has only a link to another word gets the definition `ver <word>`.
 
 ## IPA notation
 
-Infopédia uses `ʀ` (uvular trill), `ɡ` (script g), `(ə)` for the optional final
-schwa, and `r` for the tap. Downstream consumers that compare against another
-IPA source should normalise allophones (`ʀ→ʁ`, `ɡ→g`, `ə/ɨ→i`, `ɐ→a`, `ɫ→l`,
-`r→ɾ`) and apply Unicode NFC (nasal vowels like `ẽ` may be pre-composed or
-`e`+combining-tilde). See `examples/build_dataset.py`.
+The site can write `ʀ` for the uvular trill, `ɡ` (script g), `(ə)` for an optional final vowel and `r` for the tap. To compare with another IPA source, map these sounds and apply Unicode NFC, because a nasal vowel such as `ẽ` can be one character or two.
+
+```python
+import unicodedata
+
+
+def normalise(ipa):
+    text = unicodedata.normalize("NFC", ipa).lower()
+    table = {"ˈ": "", "ˌ": "", "ʀ": "ʁ", "ɡ": "g", "ə": "i", "ɨ": "i",
+             "ɐ": "a", "ɫ": "l", "r": "ɾ", "(": "", ")": "", " ": ""}
+    for old, new in table.items():
+        text = text.replace(old, new)
+    return text
+
+
+print(normalise("ˈsɛd(ə)"))
+```
+
+```text
+sɛdi
+```
+
+---
+[← Prev](transport.md) · [Home](index.md) · [Next →](datasets.md)

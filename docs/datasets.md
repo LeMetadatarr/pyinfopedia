@@ -1,60 +1,43 @@
 # Datasets
+<!-- agent-hint
+covers: export_jsonl, export_csv, build_corpus, attribution
+source: pyinfopedia/dataset.py
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: corpus.md
+-->
 
-`pyinfopedia.dataset` turns a word list into a dataset, in two shapes.
+`pyinfopedia.dataset` writes a file for a word list. Each word costs one request.
 
-## JSONL — full entries
-
-One typed `Entry` per line (via `Entry.to_dict()`), keyed by a stable id.
-
-```python
+```py
 from pyinfopedia import Transport
-from pyinfopedia.dataset import export_jsonl
+from pyinfopedia.dataset import export_csv, export_jsonl
 
-export_jsonl(words, "out/infopedia.jsonl", append=False,
-             transport=Transport(mode="curl_cffi"))
-```
-
-`export_jsonl(words, path, *, append=True, transport=None) -> int` returns the
-number of new lines written. With `append=True` it reads existing ids from the
-target file and skips words already present, so a run can resume.
-
-## CSV — flat, one row per reading
-
-One row per `(word, ipa, pos)` reading, with definitions joined. Suitable as a
-publishable dataset and as an IPA source for downstream packages.
-
-```python
-from pyinfopedia.dataset import export_csv
-
+words = ["casa", "sede"]
+transport = Transport(mode="curl_cffi")
+export_jsonl(words, "out/infopedia.jsonl", transport=transport)
 export_csv(words, "out/infopedia.csv", transport=transport)
 ```
 
-`export_csv(words, path, *, transport=None, dedup=True) -> int`. Columns:
-`word, ipa, pos, syllabification, etymology, definition, audio_url`.
+[examples/build_dataset.py](../examples/build_dataset.py) does both for a file with one word on each line.
 
-A heterophone yields one row per pronunciation — e.g. `colher` gives `kuˈʎɛɾ`
-(noun) and `kuˈʎeɾ` (verb).
+## JSONL
 
-## IPA normalisation for downstream matching
+`export_jsonl(words, path, *, append=True, transport=None)` writes one line for each entry: `id` and the fields of `Entry.to_dict()`, without `audio_url`. It returns the number of new lines. With `append=True` it keeps the file and writes no line for an id that the file has. It still requests each word. `append=False` replaces the file.
 
-Infopédia IPA uses `ʀ` (uvular trill), `ɡ` (script g), `(ə)` for the optional
-final schwa, and `r` for the tap. To match these against another IPA source,
-normalise allophones and apply Unicode NFC (nasal vowels such as `ẽ` may be
-pre-composed or `e` + combining tilde):
+`build_corpus(words, path, transport=None)` calls `export_jsonl` with `append=True` and returns `{"written": n}`.
 
-```python
-import unicodedata
-def normalise(ipa):
-    s = unicodedata.normalize("NFC", ipa).lower()
-    for a, b in {"ˈ":"", "ˌ":"", "ʀ":"ʁ", "ɡ":"g", "ə":"i", "ɨ":"i",
-                 "ɐ":"a", "ɫ":"l", "r":"ɾ", "(":"", ")":"", " ":""}.items():
-        s = s.replace(a, b)
-    return s
-```
+## CSV
 
-See `examples/build_dataset.py` for an end-to-end script.
+`export_csv(words, path, *, transport=None, dedup=True)` writes one row for each grammatical category, with the columns `word`, `ipa`, `pos`, `syllabification`, `etymology`, `definition` and `audio_url`. The definitions of the senses are joined with `; `. `dedup` removes rows with the same word, IPA and category. The function replaces the file.
+
+## Errors
+
+A word without an entry gives no line. A request that fails stops the export with its error.
 
 ## Attribution
 
-Dictionary content belongs to Porto Editora / Infopédia. A published dataset must
-credit the source and respect its terms of use.
+The text belongs to Porto Editora. A published dataset names the source.
+
+---
+[← Prev](parsing.md) · [Home](index.md) · [Next →](crawling.md)

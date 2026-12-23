@@ -1,121 +1,110 @@
-# API reference
+# Lookups and models
+<!-- agent-hint
+covers: get_word, search, word_exists, get_verb, verb_exists, Infopedia, data models, ids
+source: pyinfopedia/client.py, pyinfopedia/verbs.py, pyinfopedia/models.py, pyinfopedia/ids.py
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: transport.md
+-->
+
+This page lists the calls and the objects that they return.
+
+## A verb
+
+This example sends nothing to the site. The page is made up.
 
 ```python
-import pyinfopedia
+from pyinfopedia import Transport, get_verb
+
+
+class MadeUpVerb(Transport):
+    def get_text(self, url, **kwargs):
+        return """<h1>jogar</h1>
+        <div class="dolVerbosModoBlock"><div class="dolVerbosHeaderModo">INDICATIVO</div>
+          <div class="dolVerbosTempo"><div class="dolVerbosTempoHeaderTitle">Presente</div>
+            <table class="dolVerbosTempoContainer"><tr>
+              <td class="dolVerbosPessoa">eu</td><td class="dolVerbosFormaVerbal">jogo</td>
+            </tr></table></div></div>"""
+
+
+verb = get_verb("jogar", transport=MadeUpVerb())
+print(verb.first_person_singular())
+print(verb.present_indicative())
+print(verb.form("INDICATIVO", "Presente", "eu"))
 ```
 
-All lookup functions accept an optional keyword `transport` (see
-[transport.md](transport.md)); when omitted, a default transport is used.
+```text
+jogo
+{'eu': 'jogo'}
+jogo
+```
 
 ## Functions
 
-### `get_word(word, *, transport=None) -> Entry | None`
-Fetch and parse a word page. Returns an [`Entry`](#entry) or `None` if the word
-has no dictionary page.
+Each function takes the optional keyword `transport`, see [Transport](transport.md). Each call sends one request.
 
-```python
-entry = pyinfopedia.get_word("sede")
-for cat in entry.categories:
-    print(cat.pronunciation, cat.pos, cat.senses[0].definition)
-```
+| Function | Returns |
+| :--- | :--- |
+| `get_word(word)` | `Entry`, or `None` for a page without a definition box |
+| `search(prefix)` | A list of `SearchResult` |
+| `word_exists(word)` | `True` when the page has an entry block |
+| `get_verb(verb)` | `Conjugation`, or `None` for a page without a conjugation table |
+| `verb_exists(verb)` | `True` when `get_verb` gives a result |
 
-### `search(prefix, *, transport=None) -> list[SearchResult]`
-Prefix autocomplete. Returns [`SearchResult`](#searchresult) items.
+`search` is not an autocomplete. It reads the page of `prefix`. When that page has an entry, the result is that one word. When it has none, the result is the dictionary words that the page links to, often few.
 
-```python
-for r in pyinfopedia.search("cas"):
-    print(r.word, r.url)
-```
+`get_word` also returns `None` for a maintenance or block page that arrives with status 200. A status of 400 or above raises `requests.HTTPError`.
 
-### `word_exists(word, *, transport=None) -> bool`
-True if the word has a dictionary page.
+## The client
 
-### `get_verb(verb, *, transport=None) -> Conjugation | None`
-Fetch the full conjugation of a verb from the *verbos-portugueses* dictionary.
-Returns a [`Conjugation`](#conjugation).
+`Infopedia` keeps one transport for many lookups. It has `get_word`, `search` and `word_exists`.
 
-```python
-conj = pyinfopedia.get_verb("jogar")
-print(conj.first_person_singular())     # jogo
-print(conj.present_indicative())         # {"eu": "jogo", "tu": "jogas", ...}
-```
-
-### `verb_exists(verb, *, transport=None) -> bool`
-True if the verb has a conjugation page.
-
-## `Infopedia` client
-
-A reusable client that holds one transport for many lookups.
-
-```python
+```py
 from pyinfopedia import Infopedia
 
-client = Infopedia(mode="curl_cffi")          # or mode="flaresolverr", flaresolverr_url=...
-entry  = client.get_word("livre")
-hits   = client.search("liv")
+client = Infopedia(mode="curl_cffi")
+entry = client.get_word("livre")
+hits = client.search("liv")
 exists = client.word_exists("livre")
 ```
 
-`Infopedia(transport=None, *, mode=None, flaresolverr_url=None)` — pass either a
-ready `Transport` or the keyword arguments to build one.
+The arguments are `Infopedia(transport=None, *, mode=None, flaresolverr_url=None, flaresolverr_timeout_ms=None, wayback_fallback=None)`. With a `transport`, the other arguments have no effect.
 
-## Data models
+## Models
 
-Every model has a `to_dict()` that returns a JSON-serialisable mapping, omitting
-empty fields.
+Each model has `to_dict()`, which leaves out empty fields.
 
-### `Entry`
-| field | type | description |
-|---|---|---|
-| `word` | `str` | headword |
-| `pronunciation` | `str \| None` | first reading's IPA |
-| `pronunciations` | `list[str]` | all distinct readings on the page |
-| `syllabification` | `str \| None` | e.g. `se.de` |
-| `etymology` | `str \| None` | origin note |
-| `categories` | `list[GrammaticalCategory]` | grammatical classes, one per (reading, POS) |
-| `expressions` | `list[Expression]` | set phrases / idioms |
-| `inflected_forms` | `list[InflectedForm]` | conjugations / declensions listed on the page |
-| `audio_url` | `str \| None` | pronunciation audio |
-| `relations` | `dict[str, list[str]]` | sidebar word lists (see below) |
+| `Entry` field | Content |
+| :--- | :--- |
+| `word` | Headword |
+| `pronunciation` | IPA of the first reading, or `None` |
+| `pronunciations` | All readings of the page |
+| `syllabification` | For example `se.de`, or `None` |
+| `etymology` | Origin note, or `None` |
+| `categories` | One `GrammaticalCategory` for each category of each reading |
+| `expressions` | `Expression` objects |
+| `inflected_forms` | `InflectedForm` objects |
+| `audio_url` | Address of the audio of the word, or `None` |
+| `relations` | Word lists of the side bar |
 
-`relations` keys: `sinonimos`, `traducoes`, `rimas`, `vizinhas`, `parecidas`,
-`relacionadas`, `pesquisa`.
+The keys of `relations` are `sinonimos`, `traducoes`, `rimas`, `vizinhas`, `parecidas`, `relacionadas` and `pesquisa`.
 
-### `GrammaticalCategory`
-| field | type | description |
-|---|---|---|
-| `pos` | `str` | grammatical class, e.g. `nome feminino`, `verbo transitivo` |
-| `pronunciation` | `str \| None` | IPA of the reading this class belongs to |
-| `senses` | `list[Sense]` | numbered senses |
+| Model | Fields |
+| :--- | :--- |
+| `GrammaticalCategory` | `pos` (for example `nome feminino`), `pronunciation`, `senses` |
+| `Sense` | `number` (from 1), `definition`, `synonyms`, `subsenses` (the parser leaves it empty) |
+| `Expression` | `expression`, `definition`, `domain` |
+| `InflectedForm` | `form`, `grammatical_category` |
+| `SearchResult` | `word`, `url` |
+| `Conjugation` | `verb`, `moods` (mood, tense, person, form), `audio_url` |
 
-### `Sense`
-| field | type | description |
-|---|---|---|
-| `number` | `int` | acepção number (1-based) |
-| `definition` | `str` | the gloss; a cross-reference is captured as `"ver <word>"` |
-| `synonyms` | `list[str]` | listed synonyms |
-| `subsenses` | `list[str]` | nested sub-definitions |
+`Conjugation` has `form(mood, tense, person)`, `present_indicative()` and `first_person_singular()`. The forms have no IPA.
 
-### `Expression`
-`expression: str`, `definition: str`, `domain: str | None`.
+A sense that only points to another word has the definition `ver <word>`.
 
-### `InflectedForm`
-`form: str`, `grammatical_category: str | None`.
+## Ids
 
-### `SearchResult`
-`word: str`, `url: str`.
+`entry_id(word)` and `id_from_entry(entry)` give `infopedia_pt:<word>`. `entry_to_extra(entry)` gives a flat dictionary with the id, word, pronunciation, syllables, etymology, categories and number of senses, each key with the prefix `infopedia_`.
 
-### `Conjugation`
-| field / method | description |
-|---|---|
-| `verb: str` | infinitive |
-| `moods: dict[str, dict[str, dict[str, str]]]` | mood → tense → {person: form} |
-| `form(mood, tense, person) -> str \| None` | single conjugated form |
-| `present_indicative() -> dict[str, str]` | {person: form} for the present indicative |
-| `first_person_singular() -> str \| None` | 1sg present indicative |
-
-## IDs
-
-`id_from_entry(entry)` / `entry_id(...)` produce a stable identifier for an entry;
-`entry_to_extra(entry)` returns auxiliary metadata. Used by the dataset exporters
-to deduplicate.
+---
+[← Prev](index.md) · [Home](index.md) · [Next →](transport.md)
