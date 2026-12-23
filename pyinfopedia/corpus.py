@@ -11,6 +11,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import logging
 import re
@@ -383,7 +384,10 @@ def bfs_build_corpus(
                 try:
                     _save_failed(failed_path, {**earlier, **failed, word: None})
                     listed = True
-                except OSError as exc:  # no place for the list, as for /dev/stdout
+                except OSError as exc:
+                    if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+                        raise  # a part of the rows can still fit: write none
+                    # no place for the list, as for /dev/stdout
                     logger.debug("Cannot keep %s: %s", failed_path, exc)
                     listed = False
                 fh.write("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))

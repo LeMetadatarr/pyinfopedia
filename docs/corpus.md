@@ -52,7 +52,7 @@ A corpus that an earlier version built can have the etymology of another reading
 
 ## A run that stops in a row
 
-A full disk or a kill can cut the last row of the output. The next run that resumes cuts that line, or ends it when the row is whole. The word of the row is in `<output>.failed.json`, so the run asks for it again and writes the rows that the file does not have.
+A full disk or a kill can cut the last row of the output. The next run that resumes cuts that line, or ends it when the row is whole. The word of the row is in `<output>.failed.json`, so the run asks for it again and writes the rows that the file does not have. When the disk has no room for the list, the run stops before it writes a row of the word.
 
 ## `.bad` files
 

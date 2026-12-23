@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
@@ -31,16 +32,23 @@ def end_last_line(path: Path) -> None:
     if not path.is_file():
         return
     with open(path, "rb+") as fh:
-        data = fh.read()
-        start = data.rfind(b"\n") + 1
-        if start == len(data):
+        start = end = fh.seek(0, os.SEEK_END)
+        tail = b""
+        while start and b"\n" not in tail:  # back from the end, not the whole file
+            step = min(start, 65536)
+            start -= step
+            fh.seek(start)
+            tail = fh.read(step) + tail
+        tail = tail[tail.rfind(b"\n") + 1:]
+        if not tail:
             return
         try:
-            json.loads(data[start:])
+            json.loads(tail)
+            fh.seek(end)
             fh.write(b"\n")
         except ValueError:
             logger.warning("Cut an unfinished line at the end of %s", path)
-            fh.truncate(start)
+            fh.truncate(end - len(tail))
 
 
 class LazyOutput:
