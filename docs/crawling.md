@@ -7,7 +7,7 @@ verify: python ../.github/scripts/check_examples.py
 see: corpus.md
 -->
 
-`pyinfopedia.crawl` starts from seed words and follows the word lists of each page: `sinonimos`, `vizinhas`, `parecidas`, `relacionadas`, `rimas` and `pesquisa`. It does not follow `traducoes`. It takes only single words of 40 characters at most, in lower case. It stops when no word is left.
+Infopédia publishes no word list, so `pyinfopedia.crawl` starts from seed words and follows the word lists of each page: `sinonimos`, `vizinhas`, `parecidas`, `relacionadas`, `rimas` and `pesquisa`. It does not follow `traducoes`. It takes only single words of 40 characters at most, in lower case. It stops when no word is left.
 
 ```bash
 python -m pyinfopedia.crawl --seeds casa,tempo --out crawl/entries.jsonl --state crawl/state.json --delay 1.0
@@ -23,7 +23,7 @@ crawl(["casa", "tempo"], "crawl/entries.jsonl", "crawl/state.json", delay=1.0)
 | :--- | :--- | :--- |
 | `--seeds` | `casa` for a new state | Words, separated by commas |
 | `--out` | `crawl/entries.jsonl` | One entry on each line, with `id` |
-| `--state` | `crawl/state.json` | Visited words and words still to fetch |
+| `--state` | `crawl/state.json` | Visited words and words still to fetch. Its folder must exist |
 | `--mode` | none | Transport mode |
 | `--flaresolverr-url` | none | Server of FlareSolverr |
 | `--delay` | `1.0` | Seconds between requests |

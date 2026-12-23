@@ -28,7 +28,7 @@ transport = Transport(mode="flaresolverr", flaresolverr_url="http://host:8191")
 entry = get_word("casa", transport=transport)
 ```
 
-The arguments are `Transport(mode=None, flaresolverr_url=None, flaresolverr_timeout_ms=None, wayback_fallback=None)`.
+The arguments are keyword-only: `Transport(*, mode=None, flaresolverr_url=None, flaresolverr_timeout_ms=None, wayback_fallback=None)`.
 
 ## Environment variables
 
@@ -49,7 +49,7 @@ The scripts in [examples/](../examples) and the live tests read another name, `P
 
 A request has a time limit of 30 seconds. A status of 400 or above raises `requests.HTTPError`. `default_transport()` gives the transport of a call without `transport=`, made one time.
 
-`get_text(url, params=None, timeout=30)` and `get_json(url, params=None, timeout=30)` fetch a page. A subclass that replaces `get_text` can serve saved pages, as in the examples.
+`get_text(url, *, params=None, timeout=30)` and `get_json(url, *, params=None, timeout=30)` fetch a page. A subclass that replaces `get_text` can serve saved pages, as in the examples.
 
 ---
 [← Prev](api.md) · [Home](index.md) · [Next →](parsing.md)

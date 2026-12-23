@@ -33,7 +33,7 @@ export_csv(words, "out/infopedia.csv", transport=transport)
 
 ## Errors
 
-A word without an entry gives no line. A request that fails stops the export with its error.
+A page without an entry gives no line. A request that fails, also with HTTP 404 for an unknown word, stops the export with its error. The lines written before it stay. `export_csv` and `append=False` empty the old file before the first request.
 
 ## Attribution
 

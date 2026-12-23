@@ -68,7 +68,7 @@ hits = client.search("liv")
 exists = client.word_exists("livre")
 ```
 
-The arguments are `Infopedia(transport=None, *, mode=None, flaresolverr_url=None, flaresolverr_timeout_ms=None, wayback_fallback=None)`. With a `transport`, the other arguments have no effect.
+The arguments are `Infopedia(transport=None, *, mode=None, flaresolverr_url=None, flaresolverr_timeout_ms=None, wayback_fallback=None)`. With a `transport`, the other arguments have no effect. An object that is not a `Transport` is ignored without an error, so a transport of your own is a subclass.
 
 ## Models
 
@@ -80,9 +80,9 @@ Each model has `to_dict()`, which leaves out empty fields.
 | `pronunciation` | IPA of the first reading, or `None` |
 | `pronunciations` | All readings of the page |
 | `syllabification` | For example `se.de`, or `None` |
-| `etymology` | Origin note, or `None` |
+| `etymology` | Origin note of the first block that has one, or `None` |
 | `categories` | One `GrammaticalCategory` for each category of each reading |
-| `expressions` | `Expression` objects |
+| `expressions` | `Expression` objects of the first block that has them |
 | `inflected_forms` | `InflectedForm` objects |
 | `audio_url` | Address of the audio of the word, or `None` |
 | `relations` | Word lists of the side bar |
