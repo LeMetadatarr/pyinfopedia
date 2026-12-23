@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.6a1](https://github.com/LeMetadatarr/pyinfopedia/tree/1.0.6a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/1.0.5a1...1.0.6a1)
+
+**Merged pull requests:**
+
+- fix: keep the rows of a word when a write stops in the middle [\#30](https://github.com/LeMetadatarr/pyinfopedia/pull/30) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+- docs: the time limit of a request through FlareSolverr [\#28](https://github.com/LeMetadatarr/pyinfopedia/pull/28) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.0.5a1](https://github.com/LeMetadatarr/pyinfopedia/tree/1.0.5a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/1.0.4a1...1.0.5a1)
