@@ -149,13 +149,14 @@ def entry_to_sense_rows(entry: Entry) -> List[Dict]:
     for cat_idx, cat in enumerate(entry.categories):
         for sense in cat.senses:
             row: Dict[str, object] = {
-                "id": f"infopedia_pt:{entry.word}#{sense.number}",
+                # sense numbers start again at 1 in each category
+                "id": f"infopedia_pt:{entry.word}#{cat_idx}.{sense.number}",
                 "word": entry.word,
                 "sense_number": sense.number,
                 "definition": sense.definition,
                 "part_of_speech": cat.pos,
                 "category_index": cat_idx,
-                "pronunciation": entry.pronunciation or "",
+                "pronunciation": cat.pronunciation or entry.pronunciation or "",
                 "syllabification": entry.syllabification or "",
                 "synonyms": sense.synonyms,
                 "etymology": entry.etymology or "",

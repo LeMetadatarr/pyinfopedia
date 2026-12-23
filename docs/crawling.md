@@ -28,6 +28,10 @@ the same `--state` and `--out` continues exactly where it stopped — already-se
 words are skipped and entries are appended. The crawl can therefore run
 indefinitely, be stopped, and be resumed.
 
+A word whose request fails stays in the saved frontier, and the next run fetches
+it again. The last line of a run gives the number of failed words. A seed word
+that the state does not hold is added to the frontier.
+
 ## Output
 
 `--out` is JSONL, one parsed entry per line (`Entry.to_dict()` plus a stable
