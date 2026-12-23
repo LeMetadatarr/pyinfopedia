@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Deque, Dict, List, Optional, Set
 from urllib.parse import unquote
 
+import requests
 from bs4 import BeautifulSoup
 
 from pyinfopedia.client import get_word, _clean_text
@@ -204,9 +205,21 @@ def entry_to_sense_rows(entry: Entry) -> List[Dict]:
 
 def _save_failed(path: Path, failed: Dict[str, None]) -> None:
     if failed:
-        path.write_text(json.dumps(list(failed), ensure_ascii=False), encoding="utf-8")
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(list(failed), ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)  # atomic: a kill never leaves a cut list
     else:
         path.unlink(missing_ok=True)
+
+
+def _load_failed(path: Path) -> Dict[str, None]:
+    try:
+        return dict.fromkeys(json.loads(path.read_text(encoding="utf-8")))
+    except (ValueError, TypeError) as exc:
+        aside = path.with_name(path.name + ".bad")
+        path.replace(aside)
+        logger.warning("Cannot read %s (%s), moved to %s", path, exc, aside)
+        return {}
 
 
 def bfs_build_corpus(
@@ -280,8 +293,10 @@ def bfs_build_corpus(
     failed_path = out.with_name(out.name + ".failed.json")
     failed: Dict[str, None] = {}  # words whose request failed, in order
     if resume and failed_path.exists():
-        failed = dict.fromkeys(json.loads(failed_path.read_text(encoding="utf-8")))
+        failed = _load_failed(failed_path)
         queue.extendleft(reversed(failed))
+        # a word can have rows and still be in the file after a kill
+        seen_words.difference_update(failed)
     _save_failed(failed_path, failed)  # a run without resume drops the old list
 
     mode = "a" if resume and out.exists() else "w"
@@ -302,13 +317,15 @@ def bfs_build_corpus(
             except Exception as exc:
                 logger.warning("Fetch err %s: %s", word, exc)
                 n_errors += 1
-                failed[word] = None
+                # a 404 of the dictionary is an answer, not a failure
+                if (isinstance(exc, requests.HTTPError) and exc.response.status_code == 404
+                        and exc.response.url.startswith(BASE_URL)):
+                    failed.pop(word, None)
+                else:
+                    failed[word] = None
                 _save_failed(failed_path, failed)
                 time.sleep(delay)
                 continue
-            if word in failed:
-                del failed[word]
-                _save_failed(failed_path, failed)
 
             found_words = _extract_word_urls_from_html(raw)
 
@@ -318,6 +335,9 @@ def bfs_build_corpus(
                 for fw in found_words:
                     if fw not in seen_words:
                         queue.append(fw)
+                if word in failed:
+                    del failed[word]
+                    _save_failed(failed_path, failed)
                 time.sleep(delay)
                 continue
 
@@ -330,6 +350,11 @@ def bfs_build_corpus(
                 seen_ids.add(rid)
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
                 n_new += 1
+
+            if word in failed:
+                fh.flush()  # the rows are on disk before the word leaves the file
+                del failed[word]
+                _save_failed(failed_path, failed)
 
             n_words += 1
 
