@@ -11,6 +11,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import logging
 import re
@@ -25,7 +26,7 @@ from urllib.parse import quote, unquote
 from bs4 import BeautifulSoup
 
 from pyinfopedia.client import get_word, is_unknown_word, _clean_text
-from pyinfopedia.dataset import LazyOutput, free_path
+from pyinfopedia.dataset import LazyOutput, end_last_line, free_path
 from pyinfopedia.models import Entry
 from pyinfopedia.transport import default_transport
 
@@ -262,10 +263,13 @@ def bfs_build_corpus(
     out = Path(output)
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    if resume:
+        end_last_line(out)
+
     seen_ids: Set[str] = set()
     n_rows = 0
     if resume and out.exists():
-        with open(out, encoding="utf-8") as fh:
+        with open(out, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -284,7 +288,7 @@ def bfs_build_corpus(
 
     seen_words: Set[str] = set()
     if resume and out.exists():
-        with open(out, encoding="utf-8") as fh:
+        with open(out, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -375,7 +379,17 @@ def bfs_build_corpus(
                     seen_ids.add(row["id"])
                     rows.append(row)
             if rows:
-                # one call: a kill must not leave a part of the word, which then counts as done
+                # A write that stops here leaves a part of the word, so the list
+                # names the word first: a full disk has no room for it later.
+                try:
+                    _save_failed(failed_path, {**earlier, **failed, word: None})
+                    listed = True
+                except OSError as exc:
+                    if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+                        raise  # a part of the rows can still fit: write none
+                    # no place for the list, as for /dev/stdout
+                    logger.debug("Cannot keep %s: %s", failed_path, exc)
+                    listed = False
                 fh.write("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
                 fh.flush()  # the rows are on disk before the word leaves the file
                 n_new += len(rows)
@@ -386,8 +400,7 @@ def bfs_build_corpus(
                     earlier = {}
                     _save_failed(failed_path, failed)
 
-            if word in failed:
-                del failed[word]
+            if failed.pop(word, False) is None or (rows and listed):
                 _save_failed(failed_path, {**earlier, **failed})
 
             n_words += 1
@@ -441,7 +454,7 @@ def resume_info(output: str) -> dict:
         return {"rows": 0, "words": 0}
     words: Set[str] = set()
     rows = 0
-    with open(out, encoding="utf-8") as fh:
+    with open(out, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.strip()
             if not line:

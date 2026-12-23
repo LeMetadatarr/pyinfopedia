@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
@@ -23,6 +24,31 @@ def free_path(path: Path, suffix: str) -> Path:
         n += 1
         aside = path.with_name(f"{path.name}{suffix}.{n}")
     return aside
+
+
+def end_last_line(path: Path) -> None:
+    """Make *path* safe to append to after a run that stopped in a row: a last
+    line without its newline gets one, or is cut when it is not a whole row."""
+    if not path.is_file():
+        return
+    with open(path, "rb+") as fh:
+        start = end = fh.seek(0, os.SEEK_END)
+        tail = b""
+        while start and b"\n" not in tail:  # back from the end, not the whole file
+            step = min(start, 65536)
+            start -= step
+            fh.seek(start)
+            tail = fh.read(step) + tail
+        tail = tail[tail.rfind(b"\n") + 1:]
+        if not tail:
+            return
+        try:
+            json.loads(tail)
+            fh.seek(end)
+            fh.write(b"\n")
+        except ValueError:
+            logger.warning("Cut an unfinished line at the end of %s", path)
+            fh.truncate(end - len(tail))
 
 
 class LazyOutput:
@@ -98,6 +124,8 @@ def export_jsonl(words: Iterable[str], path: str, *,
                  transport: Optional[Transport] = None) -> int:
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if append:
+        end_last_line(out)
     seen = _read_ids(out) if append else set()
     n = 0
     with LazyOutput(out, append=append) as fh:
