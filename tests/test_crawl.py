@@ -7,7 +7,7 @@ import pytest
 import requests
 
 from pyinfopedia.client import _parse_entry_page
-from pyinfopedia.corpus import bfs_build_corpus, entry_to_sense_rows
+from pyinfopedia.corpus import _is_no_entry_page, bfs_build_corpus, entry_to_sense_rows
 from pyinfopedia.crawl import crawl, main
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -275,3 +275,22 @@ def test_a_second_damaged_list_keeps_the_first(tmp_path, monkeypatch):
         run("sede")
     assert [(tmp_path / f"corpus.jsonl.failed.json.{n}").read_bytes()
             for n in ("bad", "bad.1", "bad.2")] == [b"first", b"second", b"third"]
+
+
+@pytest.mark.parametrize("word, link", [
+    ("Deus", "deus"),
+    ("deus", "Deus"),
+    ("À", "%C3%A0"),
+    ("cão de água", "c%C3%A3o+de+%C3%A1gua"),
+    ("cão de água", "c%C3%A3o%20de%20%C3%A1gua"),
+    ("cão+de+água", "c%C3%A3o%20de%20%C3%A1gua"),
+    ("cão", "ca%CC%83o"),
+    ("ca\u0303o", "c%C3%A3o"),
+])
+def test_the_no_entry_page_is_known_in_each_form_of_the_address(word, link):
+    assert _is_no_entry_page(_no_entry(link), word)
+
+
+@pytest.mark.parametrize("word, link", [("cão", "cao"), ("cão de água", "c%C3%A3odeagua"), ("Deus", "deusa")])
+def test_the_page_of_another_word_is_not_its_own(word, link):
+    assert not _is_no_entry_page(_no_entry(link), word)
