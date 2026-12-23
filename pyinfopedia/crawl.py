@@ -7,8 +7,9 @@ page it parses (synonyms, alphabetical neighbours, look-alikes, related, rhymes,
 
 State (the visited set and the pending frontier) is checkpointed to disk, so the
 crawl resumes exactly where it stopped after an interruption. Each parsed entry is
-appended to a JSONL file as it is discovered. A word whose request fails goes
-back to the saved frontier, so the next run fetches it again.
+appended to a JSONL file as it is discovered. A word whose request fails, or
+whose page is neither an entry nor a "no entry" page, goes back to the saved
+frontier, so the next run fetches it again.
 
 CLI::
 
@@ -26,9 +27,10 @@ import time
 from collections import deque
 from typing import Iterable, Optional
 
-from pyinfopedia.client import get_word
+from pyinfopedia.client import _parse_entry_page, _word_url, is_unknown_word
+from pyinfopedia.corpus import _is_no_entry_page
 from pyinfopedia.ids import id_from_entry
-from pyinfopedia.transport import Transport
+from pyinfopedia.transport import Transport, default_transport
 
 # Sidebar relations whose entries are Portuguese headwords worth following.
 # "traducoes" (translations into other languages) is intentionally excluded.
@@ -96,13 +98,19 @@ def crawl(seeds: Iterable[str], out_path: str, state_path: str, *,
             word = state.frontier.popleft()
             if word in state.seen or word in state.failed:
                 continue
+            entry = None
             try:
-                entry = get_word(word, transport=transport)
+                html = (transport or default_transport()).get_text(_word_url(word))
+                entry = _parse_entry_page(html, word)
+                if entry is None and not _is_no_entry_page(html, word):
+                    raise ValueError("neither an entry nor a \"no entry\" page")
                 state.seen.add(word)
             except Exception as exc:                       # noqa: BLE001 — keep crawling
                 print(f"  ! {word}: {exc}", flush=True)
-                state.failed[word] = None
-                entry = None
+                if is_unknown_word(exc):
+                    state.seen.add(word)
+                else:
+                    state.failed[word] = None
             fetched += 1
             if entry is not None:
                 row = {"id": id_from_entry(entry), **entry.to_dict()}

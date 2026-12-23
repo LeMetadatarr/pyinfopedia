@@ -9,6 +9,7 @@ import requests
 from pyinfopedia.client import _parse_entry_page
 from pyinfopedia.corpus import _is_no_entry_page, bfs_build_corpus, entry_to_sense_rows
 from pyinfopedia.crawl import crawl, main
+from pyinfopedia.dataset import export_csv, export_jsonl
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 PAGE = ('<div class="QuadroDefinicao">'
@@ -61,14 +62,14 @@ def test_each_sense_has_its_own_id_and_the_pronunciation_of_its_category():
 
 
 def test_a_resume_without_seeds_does_not_add_the_default_seed(tmp_path, monkeypatch):
-    words = []
-    monkeypatch.setattr("pyinfopedia.crawl.get_word", lambda word, transport=None: words.append(word))
+    site = _Transport()
+    monkeypatch.setattr("pyinfopedia.transport._DEFAULT_TRANSPORT", site)
     state = tmp_path / "state.json"
     state.write_text(json.dumps({"seen": ["rio"], "frontier": ["mar"]}), encoding="utf-8")
     monkeypatch.setattr("sys.argv", ["crawl", "--state", str(state),
                                      "--out", str(tmp_path / "out.jsonl"), "--delay", "0"])
     main()
-    assert words == ["mar"]
+    assert site.words == ["mar"]
 
 
 def test_an_old_corpus_file_gets_no_second_row_for_a_sense(tmp_path, monkeypatch):
@@ -294,3 +295,91 @@ def test_the_no_entry_page_is_known_in_each_form_of_the_address(word, link):
 @pytest.mark.parametrize("word, link", [("cão", "cao"), ("cão de água", "c%C3%A3odeagua"), ("Deus", "deusa")])
 def test_the_page_of_another_word_is_not_its_own(word, link):
     assert not _is_no_entry_page(_no_entry(link), word)
+
+
+NO_ENTRY = (FIXTURES / "notfound.html").read_text(encoding="utf-8")
+MAINTENANCE = "<html><body><h1>Em manutenção</h1></body></html>"
+
+
+class _Pages:
+    """One answer per word: a page, or an HTTP status."""
+
+    def __init__(self, **pages):
+        self.pages, self.words = pages, []
+
+    def get_text(self, url, **kw):
+        word = urllib.parse.unquote(url.rsplit("/", 1)[1])
+        self.words.append(word)
+        page = self.pages.get(word, PAGE.format(word))
+        if isinstance(page, int):
+            response = requests.Response()
+            response.status_code, response.url = page, url
+            raise requests.HTTPError(str(page), response=response)
+        return page
+
+
+def test_a_page_that_is_no_entry_page_stays_in_the_frontier(tmp_path, capsys):
+    site = _Pages(casa=MAINTENANCE)
+    assert _run(["casa", "rio"], tmp_path, site) == 2
+    assert site.words == ["casa", "rio"]
+    assert _state(tmp_path) == {"seen": ["rio"], "frontier": ["casa"]}
+    assert capsys.readouterr().out.count("! casa") == 1
+
+
+def test_a_word_that_has_no_entry_is_not_asked_again(tmp_path):
+    word = "casaxyzabc"
+    assert _is_no_entry_page(NO_ENTRY, word)
+    _run([word, "nada"], tmp_path, _Pages(**{word: NO_ENTRY, "nada": 404}))
+    assert _state(tmp_path) == {"seen": [word, "nada"], "frontier": []}
+
+
+def _build(tmp_path, monkeypatch, site, seeds, **kw):
+    monkeypatch.setattr("pyinfopedia.corpus.default_transport", lambda: site)
+    return bfs_build_corpus(seeds, str(tmp_path / "c.jsonl"), delay=0, use_crawl=False, **kw)
+
+
+def test_the_failed_words_are_asked_when_max_words_is_reached(tmp_path, monkeypatch):
+    html = (FIXTURES / "sede.html").read_text(encoding="utf-8")
+    (tmp_path / "c.jsonl").write_text('{"id": "x", "word": "rio"}\n', encoding="utf-8")
+    (tmp_path / "c.jsonl.failed.json").write_text('["sede"]', encoding="utf-8")
+    site = _Pages(sede=html)
+    assert _build(tmp_path, monkeypatch, site, ["rio", "mar"], max_words=1) > 0
+    assert site.words == ["sede"]
+    assert not (tmp_path / "c.jsonl.failed.json").exists()
+
+
+def test_a_new_run_with_the_site_down_keeps_the_earlier_file(tmp_path, monkeypatch):
+    out = tmp_path / "c.jsonl"
+    out.write_text("earlier\n", encoding="utf-8")
+    assert _build(tmp_path, monkeypatch, _Pages(mar=500), ["mar"], resume=False) == 0
+    assert out.read_text(encoding="utf-8") == "earlier\n"
+    html = (FIXTURES / "sede.html").read_text(encoding="utf-8")
+    assert _build(tmp_path, monkeypatch, _Pages(sede=html), ["sede"], resume=False, max_words=1) > 0
+    assert (tmp_path / "c.jsonl.old").read_text(encoding="utf-8") == "earlier\n"
+    assert "earlier" not in out.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("export, kw", [(export_jsonl, {"append": False}), (export_csv, {})])
+def test_an_export_with_the_site_down_keeps_the_earlier_file(tmp_path, export, kw):
+    out = tmp_path / "out"
+    out.write_text("earlier\n", encoding="utf-8")
+    with pytest.raises(requests.HTTPError):
+        export(["mar"], str(out), transport=_Pages(mar=500), **kw)
+    assert out.read_text(encoding="utf-8") == "earlier\n"
+    assert export(["casa"], str(out), transport=_Pages(), **kw) == 1
+    assert (tmp_path / "out.old").read_text(encoding="utf-8") == "earlier\n"
+    assert "casa" in out.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("export", [export_jsonl, export_csv])
+def test_an_unknown_word_does_not_end_an_export(tmp_path, export, caplog):
+    out = tmp_path / "out"
+    assert export(["nada", "casa"], str(out), transport=_Pages(nada=404)) == 1
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+
+
+def test_an_export_without_rows_still_makes_its_file(tmp_path):
+    assert export_jsonl([], str(tmp_path / "a.jsonl")) == 0
+    assert export_csv([], str(tmp_path / "a.csv")) == 0
+    assert (tmp_path / "a.jsonl").read_text(encoding="utf-8") == ""
+    assert (tmp_path / "a.csv").read_text(encoding="utf-8").startswith("word,ipa,pos")

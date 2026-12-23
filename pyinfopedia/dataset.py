@@ -1,13 +1,73 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from pyinfopedia.client import get_word
+import requests
+
+from pyinfopedia.client import get_word, is_unknown_word
 from pyinfopedia.ids import id_from_entry
 from pyinfopedia.models import Entry
 from pyinfopedia.transport import Transport
+
+
+logger = logging.getLogger("pyinfopedia.dataset")
+
+
+def free_path(path: Path, suffix: str) -> Path:
+    """``<path><suffix>``, or ``<path><suffix>.1``, ``.2``, ... that no file has."""
+    aside, n = path.with_name(path.name + suffix), 0
+    while aside.exists():
+        n += 1
+        aside = path.with_name(f"{path.name}{suffix}.{n}")
+    return aside
+
+
+class LazyOutput:
+    """A text file that opens at the first write. Without *append* the earlier
+    file then becomes ``<name>.old`` (``kept``), so a run that gets nothing
+    leaves it. Only a file with content moves: a pipe stays, and so does a link."""
+
+    def __init__(self, path: Path, append: bool, newline: Optional[str] = None):
+        self.path, self.append, self.newline = path, append, newline
+        self._fh = None
+        self.kept: Optional[Path] = None
+
+    def write(self, text: str) -> int:
+        if self._fh is None:
+            path = self.path
+            if not self.append and path.is_file() and path.stat().st_size:
+                path = path.resolve()
+                self.kept = free_path(path, ".old")
+                path.replace(self.kept)
+            self._fh = open(path, "a" if self.append else "w", encoding="utf-8", newline=self.newline)
+        return self._fh.write(text)
+
+    def flush(self) -> None:
+        if self._fh is not None:
+            self._fh.flush()
+
+    def __enter__(self) -> "LazyOutput":
+        return self
+
+    def __exit__(self, exc_type, *_) -> None:
+        if self._fh is not None:
+            self._fh.close()
+        elif exc_type is None and not self.path.exists():
+            self.path.touch()
+
+
+def _entry(word: str, transport: Optional[Transport]) -> Optional[Entry]:
+    """:func:`get_word`, with ``None`` and a warning for an unknown word."""
+    try:
+        return get_word(word, transport=transport)
+    except requests.HTTPError as exc:
+        if not is_unknown_word(exc):
+            raise
+        logger.warning("No entry for %s: %s", word, exc)
+        return None
 
 
 def to_row(entry: Entry) -> dict:
@@ -39,11 +99,10 @@ def export_jsonl(words: Iterable[str], path: str, *,
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     seen = _read_ids(out) if append else set()
-    mode = "a" if append and out.exists() else "w"
     n = 0
-    with open(out, mode, encoding="utf-8") as fh:
+    with LazyOutput(out, append=append) as fh:
         for word in words:
-            entry = get_word(word, transport=transport)
+            entry = _entry(word, transport)
             if entry is None:
                 continue
             row = to_row(entry)
@@ -103,11 +162,10 @@ def export_csv(words: Iterable[str], path: str, *,
     out.parent.mkdir(parents=True, exist_ok=True)
     seen: set = set()
     n = 0
-    with open(out, "w", encoding="utf-8", newline="") as fh:
+    with LazyOutput(out, append=False, newline="") as fh:
         writer = _csv.DictWriter(fh, fieldnames=CSV_FIELDS)
-        writer.writeheader()
         for word in words:
-            entry = get_word(word, transport=transport)
+            entry = _entry(word, transport)
             if entry is None:
                 continue
             for row in to_csv_rows(entry):
@@ -115,6 +173,10 @@ def export_csv(words: Iterable[str], path: str, *,
                 if dedup and key in seen:
                     continue
                 seen.add(key)
+                if not n:
+                    writer.writeheader()
                 writer.writerow(row)
                 n += 1
+    if not n and not out.stat().st_size:
+        out.write_text(",".join(CSV_FIELDS) + "\r\n", encoding="utf-8", newline="")
     return n

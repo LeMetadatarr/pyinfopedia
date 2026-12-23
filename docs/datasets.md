@@ -23,17 +23,17 @@ export_csv(words, "out/infopedia.csv", transport=transport)
 
 ## JSONL
 
-`export_jsonl(words, path, *, append=True, transport=None)` writes one line for each entry: `id` and the fields of `Entry.to_dict()`, without `audio_url`. It returns the number of new lines. With `append=True` it keeps the file and writes no line for an id that the file has. It still requests each word. `append=False` replaces the file.
+`export_jsonl(words, path, *, append=True, transport=None)` writes one line for each entry: `id` and the fields of `Entry.to_dict()`, without `audio_url`. It returns the number of new lines. With `append=True` it keeps the file and writes no line for an id that the file has. It still requests each word. `append=False` replaces the file at its first new line, and keeps the earlier file as `<name>.old`, or `.old.1`, `.old.2` when that name is taken.
 
 `build_corpus(words, path, transport=None)` calls `export_jsonl` with `append=True` and returns `{"written": n}`.
 
 ## CSV
 
-`export_csv(words, path, *, transport=None, dedup=True)` writes one row for each grammatical category, with the columns `word`, `ipa`, `pos`, `syllabification`, `etymology`, `definition` and `audio_url`. The definitions of the senses are joined with `; `. `dedup` removes rows with the same word, IPA and category. The function replaces the file.
+`export_csv(words, path, *, transport=None, dedup=True)` writes one row for each grammatical category, with the columns `word`, `ipa`, `pos`, `syllabification`, `etymology`, `definition` and `audio_url`. The definitions of the senses are joined with `; `. `dedup` removes rows with the same word, IPA and category. The function replaces the file at its first row, and keeps the earlier file as `<name>.old`, or `.old.1`, `.old.2` when that name is taken.
 
 ## Errors
 
-A page without an entry gives no line. A request that fails, also with HTTP 404 for an unknown word, stops the export with its error. The lines written before it stay. `export_csv` and `append=False` empty the old file before the first request.
+A page without an entry gives no line. HTTP 404 for an unknown word logs a warning, and the export goes on. Any other request that fails stops the export with its error. The lines written before it stay. A run that writes no line leaves the earlier file as it was.
 
 ## Attribution
 

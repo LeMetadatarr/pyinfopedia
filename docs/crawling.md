@@ -37,9 +37,7 @@ The crawl saves the state every 25 pages and at its end, also after `SIGINT` or 
 
 ## Failed words
 
-A request that raises an error prints `! <word>: <error>`. The word stays in the list to fetch, and the next run fetches it again. The last line of a run gives the number of failed words.
-
-A page without an entry counts as visited, also a maintenance or block page with status 200. The crawl does not fetch it again. To fetch it again, remove the word from `seen` in the state file and give it in `--seeds`.
+A request that raises an error prints `! <word>: <error>`. The word stays in the list to fetch, and the next run fetches it again. A page that is neither an entry nor a "no entry" page, such as a maintenance or block page, is such an error. HTTP 404 of the dictionary is an answer: the word counts as visited. The last line of a run gives the number of failed words.
 
 ---
 [← Prev](datasets.md) · [Home](index.md) · [Next →](corpus.md)
