@@ -149,13 +149,14 @@ def entry_to_sense_rows(entry: Entry) -> List[Dict]:
     for cat_idx, cat in enumerate(entry.categories):
         for sense in cat.senses:
             row: Dict[str, object] = {
-                "id": f"infopedia_pt:{entry.word}#{sense.number}",
+                # sense numbers start again at 1 in each category
+                "id": f"infopedia_pt:{entry.word}#{cat_idx}.{sense.number}",
                 "word": entry.word,
                 "sense_number": sense.number,
                 "definition": sense.definition,
                 "part_of_speech": cat.pos,
                 "category_index": cat_idx,
-                "pronunciation": entry.pronunciation or "",
+                "pronunciation": cat.pronunciation or entry.pronunciation or "",
                 "syllabification": entry.syllabification or "",
                 "synonyms": sense.synonyms,
                 "etymology": entry.etymology or "",
@@ -218,6 +219,7 @@ def bfs_build_corpus(
     out.parent.mkdir(parents=True, exist_ok=True)
 
     seen_ids: Set[str] = set()
+    n_rows = 0
     if resume and out.exists():
         with open(out, encoding="utf-8") as fh:
             for line in fh:
@@ -225,10 +227,16 @@ def bfs_build_corpus(
                 if not line:
                     continue
                 try:
-                    seen_ids.add(json.loads(line).get("id", ""))
+                    row = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-        logger.info("Resuming: %d rows already in %s", len(seen_ids), output)
+                n_rows += 1
+                seen_ids.add(row.get("id", ""))
+                if row.get("category_index", -1) >= 0:
+                    # also for a file whose sense ids have no category
+                    seen_ids.add(f"infopedia_pt:{row['word']}#{row['category_index']}."
+                                 f"{row['sense_number']}")
+        logger.info("Resuming: %d rows already in %s", n_rows, output)
 
     seen_words: Set[str] = set()
     if resume and out.exists():

@@ -28,6 +28,11 @@ the same `--state` and `--out` continues exactly where it stopped — already-se
 words are skipped and entries are appended. The crawl can therefore run
 indefinitely, be stopped, and be resumed.
 
+A word whose request fails stays in the saved frontier, and the next run fetches
+it again. The last line of a run gives the number of failed words. A seed word
+that you give and that the state does not hold is added to the frontier. A run
+without `--seeds` adds no word to an existing state.
+
 ## Output
 
 `--out` is JSONL, one parsed entry per line (`Entry.to_dict()` plus a stable
@@ -37,7 +42,7 @@ indefinitely, be stopped, and be resumed.
 
 | flag | default | meaning |
 |---|---|---|
-| `--seeds` | `casa` | comma-separated seed words |
+| `--seeds` | `casa` for a new state | comma-separated seed words |
 | `--out` | `crawl/entries.jsonl` | output JSONL |
 | `--state` | `crawl/state.json` | resumable state |
 | `--mode` | none | transport mode (see [transport.md](transport.md)) |

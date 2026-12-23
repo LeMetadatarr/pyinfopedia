@@ -7,7 +7,8 @@ page it parses (synonyms, alphabetical neighbours, look-alikes, related, rhymes,
 
 State (the visited set and the pending frontier) is checkpointed to disk, so the
 crawl resumes exactly where it stopped after an interruption. Each parsed entry is
-appended to a JSONL file as it is discovered.
+appended to a JSONL file as it is discovered. A word whose request fails goes
+back to the saved frontier, so the next run fetches it again.
 
 CLI::
 
@@ -51,21 +52,23 @@ class CrawlState:
         self.path = path
         self.seen: set = set()
         self.frontier: deque = deque()
+        self.failed: dict = {}  # words of this run, in order; saved as frontier
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
             self.seen = set(data.get("seen", []))
             self.frontier = deque(data.get("frontier", []))
 
     def seed(self, words: Iterable[str]) -> None:
-        if not self.seen and not self.frontier:
-            for w in dict.fromkeys(_clean(w) for w in words):
-                if _is_followable(w):
-                    self.frontier.append(w)
+        known = self.seen.union(self.frontier)
+        for w in dict.fromkeys(_clean(w) for w in words):
+            if _is_followable(w) and w not in known:
+                self.frontier.append(w)
 
     def save(self) -> None:
         tmp = self.path.with_suffix(self.path.suffix + ".tmp")
         tmp.write_text(json.dumps({"seen": sorted(self.seen),
-                                   "frontier": list(self.frontier)}, ensure_ascii=False),
+                                   "frontier": [*self.frontier, *self.failed]},
+                                  ensure_ascii=False),
                        encoding="utf-8")
         tmp.replace(self.path)        # atomic, so a crash never corrupts the state
 
@@ -91,13 +94,14 @@ def crawl(seeds: Iterable[str], out_path: str, state_path: str, *,
             if max_pages is not None and fetched >= max_pages:
                 break
             word = state.frontier.popleft()
-            if word in state.seen:
+            if word in state.seen or word in state.failed:
                 continue
-            state.seen.add(word)
             try:
                 entry = get_word(word, transport=transport)
+                state.seen.add(word)
             except Exception as exc:                       # noqa: BLE001 — keep crawling
                 print(f"  ! {word}: {exc}", flush=True)
+                state.failed[word] = None
                 entry = None
             fetched += 1
             if entry is not None:
@@ -118,13 +122,13 @@ def crawl(seeds: Iterable[str], out_path: str, state_path: str, *,
 
     state.save()
     print(f"STOP: fetched {fetched}, seen {len(state.seen)}, "
-          f"frontier {len(state.frontier)}", flush=True)
+          f"frontier {len(state.frontier)}, failed {len(state.failed)}", flush=True)
     return fetched
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Resumable BFS crawl of Infopédia.")
-    ap.add_argument("--seeds", default="casa", help="comma-separated seed words")
+    ap.add_argument("--seeds", help="comma-separated seed words (casa for a new crawl)")
     ap.add_argument("--out", default="crawl/entries.jsonl")
     ap.add_argument("--state", default="crawl/state.json")
     ap.add_argument("--mode", default=None, help="transport mode (curl_cffi/flaresolverr/…)")
@@ -135,7 +139,10 @@ def main() -> None:
 
     transport = Transport(mode=args.mode, flaresolverr_url=args.flaresolverr_url) \
         if (args.mode or args.flaresolverr_url) else None
-    crawl([s for s in args.seeds.split(",") if s.strip()],
+    seeds = args.seeds
+    if seeds is None:
+        seeds = "" if pathlib.Path(args.state).exists() else "casa"
+    crawl([s for s in seeds.split(",") if s.strip()],
           args.out, args.state, transport=transport,
           delay=args.delay, max_pages=args.max_pages)
 
