@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.2a2](https://github.com/LeMetadatarr/pyinfopedia/tree/1.0.2a2) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/1.0.2a1...1.0.2a2)
+
+**Merged pull requests:**
+
+- docs: README, docs index, navigation and agent hints [\#21](https://github.com/LeMetadatarr/pyinfopedia/pull/21) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.0.2a1](https://github.com/LeMetadatarr/pyinfopedia/tree/1.0.2a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyinfopedia/compare/1.0.1a1...1.0.2a1)
