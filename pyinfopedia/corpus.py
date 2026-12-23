@@ -15,11 +15,12 @@ import json
 import logging
 import re
 import time
+import unicodedata
 import urllib.parse
 from collections import deque
 from pathlib import Path
 from typing import Deque, Dict, List, Optional, Set
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import requests
 from bs4 import BeautifulSoup
@@ -225,6 +226,11 @@ def _load_failed(path: Path) -> Dict[str, None]:
         return {}
 
 
+def _address_form(address: str) -> str:
+    """*address* in the one form in which two addresses of a word are equal."""
+    return unicodedata.normalize("NFC", unquote(address).replace("+", " ")).casefold()
+
+
 def _is_no_entry_page(html: str, word: str) -> bool:
     """Whether the site says that *word* has no entry.
 
@@ -232,9 +238,9 @@ def _is_no_entry_page(html: str, word: str) -> bool:
     maintenance or block page has neither.
     """
     soup = BeautifulSoup(html, "html.parser")
-    own = f"{DICT_PATH}/{word}#"
+    own = _address_form(f"{DICT_PATH}/{quote(word, safe='')}#")
     return (soup.select_one("a p.title") is not None
-            and any(unquote(a["href"]) == own for a in soup.select("a[href]")))
+            and any(_address_form(a["href"]) == own for a in soup.select("a[href]")))
 
 
 def bfs_build_corpus(
