@@ -81,7 +81,8 @@ def to_csv_rows(entry: Entry) -> List[dict]:
     if entry.categories:
         for cat in entry.categories:
             defs = "; ".join(s.definition for s in cat.senses if s.definition)
-            rows.append({**base, "pos": cat.pos,
+            etymology = base["etymology"] if cat.etymology is None else cat.etymology
+            rows.append({**base, "pos": cat.pos, "etymology": etymology,
                          "ipa": cat.pronunciation or entry.pronunciation or "",
                          "definition": defs})
     else:
