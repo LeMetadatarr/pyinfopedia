@@ -50,6 +50,10 @@ To stop the requests for a word, remove it from the file. A link on another page
 
 A corpus that an earlier version built can have the etymology of another reading on a row. To correct it, build it again with `--no-resume`.
 
+## A run that stops in a row
+
+A full disk or a kill can cut the last row of the output. The next run that resumes cuts that line, or ends it when the row is whole. The word of the row is in `<output>.failed.json`, so the run asks for it again and writes the rows that the file does not have.
+
 ## `.bad` files
 
 A run that resumes can find a list that it cannot read, for example after an edit by hand. It renames the file to `<output>.failed.json.bad`, or `.bad.1`, `.bad.2` when that name is taken. The log says `Cannot read <file> (<reason>), moved to <new name>`. The run continues without those words. To fetch them first again, add its words to the list in `<output>.failed.json`, or make that file from them.

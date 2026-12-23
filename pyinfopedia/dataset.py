@@ -25,6 +25,24 @@ def free_path(path: Path, suffix: str) -> Path:
     return aside
 
 
+def end_last_line(path: Path) -> None:
+    """Make *path* safe to append to after a run that stopped in a row: a last
+    line without its newline gets one, or is cut when it is not a whole row."""
+    if not path.is_file():
+        return
+    with open(path, "rb+") as fh:
+        data = fh.read()
+        start = data.rfind(b"\n") + 1
+        if start == len(data):
+            return
+        try:
+            json.loads(data[start:])
+            fh.write(b"\n")
+        except ValueError:
+            logger.warning("Cut an unfinished line at the end of %s", path)
+            fh.truncate(start)
+
+
 class LazyOutput:
     """A text file that opens at the first write. Without *append* the earlier
     file then becomes ``<name>.old`` (``kept``), so a run that gets nothing
@@ -98,6 +116,8 @@ def export_jsonl(words: Iterable[str], path: str, *,
                  transport: Optional[Transport] = None) -> int:
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if append:
+        end_last_line(out)
     seen = _read_ids(out) if append else set()
     n = 0
     with LazyOutput(out, append=append) as fh:
