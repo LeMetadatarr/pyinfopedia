@@ -221,6 +221,14 @@ def word_exists(word: str, *, transport: Optional[Transport] = None) -> bool:
     return 'class="dolEntradaVverbete"' in html
 
 
+def _parse_etymology(block: Tag) -> Optional[str]:
+    etim_el = block.select_one("div.dolVverbeteEtim")
+    if etim_el is None:
+        return None
+    raw = etim_el.get_text(separator=" ", strip=True).removeprefix("Etimologia:")
+    return _clean_text(raw) or None
+
+
 def _parse_entry_page(html: str, word: str) -> Optional[Entry]:
     soup = BeautifulSoup(html, "html.parser")
 
@@ -246,8 +254,9 @@ def _parse_entry_page(html: str, word: str) -> Optional[Entry]:
             block_pron = _tag_text(block.select_one("span.dolRegfonFonet"))
             if block_pron and block_pron not in pronunciations:
                 pronunciations.append(block_pron)
+            block_etymology = _parse_etymology(block) or ""  # "": this reading has none
             for cat in _parse_categories(block):
-                cat.pronunciation = block_pron
+                cat.pronunciation, cat.etymology = block_pron, block_etymology
                 categories.append(cat)
     else:
         categories = _parse_categories(quadro)
@@ -261,15 +270,19 @@ def _parse_entry_page(html: str, word: str) -> Optional[Entry]:
     syllabification = _tag_text(silab_el)
 
     # Etymology
-    etim_el = quadro.select_one("div.dolVverbeteEtim")
-    etymology = None
-    if etim_el:
-        raw = etim_el.get_text(separator=" ", strip=True)
-        raw = raw.removeprefix("Etimologia:")
-        etymology = _clean_text(raw) or None
+    etymology = _parse_etymology(quadro)
 
-    # Expressions / set phrases
-    expressions = _parse_expressions(quadro)
+    # Expressions / set phrases, of each homograph entry
+    readings: List[List[Expression]] = []
+    for block in blocks or [quadro]:
+        found = _parse_expressions(block)
+        for expression in found:
+            expression.etymology = _parse_etymology(block) or ""
+            expression.pronunciation = _tag_text(block.select_one("span.dolRegfonFonet"))
+        if found:
+            readings.append(found)
+    expressions = readings[0] if readings else []
+    other_expressions = [e for found in readings[1:] for e in found]
 
     # Inflected forms
     inflected_forms = _parse_inflected_forms(quadro)
@@ -289,6 +302,7 @@ def _parse_entry_page(html: str, word: str) -> Optional[Entry]:
         etymology=etymology,
         categories=categories,
         expressions=expressions,
+        other_expressions=other_expressions,
         inflected_forms=inflected_forms,
         audio_url=audio_url,
     )

@@ -72,7 +72,7 @@ The arguments are `Infopedia(transport=None, *, mode=None, flaresolverr_url=None
 
 ## Models
 
-Each model has `to_dict()`, which leaves out empty fields.
+Each model has `to_dict()`, which leaves out empty fields. It also leaves out the `etymology` of a category, and the `etymology` and `pronunciation` of an expression.
 
 | `Entry` field | Content |
 | :--- | :--- |
@@ -83,6 +83,7 @@ Each model has `to_dict()`, which leaves out empty fields.
 | `etymology` | Origin note of the first block that has one, or `None` |
 | `categories` | One `GrammaticalCategory` for each category of each reading |
 | `expressions` | `Expression` objects of the first block that has them |
+| `other_expressions` | `Expression` objects of the other blocks. `to_dict()` leaves it out |
 | `inflected_forms` | `InflectedForm` objects |
 | `audio_url` | Address of the audio of the word, or `None` |
 | `relations` | Word lists of the side bar |
@@ -91,9 +92,9 @@ The keys of `relations` are `sinonimos`, `traducoes`, `rimas`, `vizinhas`, `pare
 
 | Model | Fields |
 | :--- | :--- |
-| `GrammaticalCategory` | `pos` (for example `nome feminino`), `pronunciation`, `senses` |
+| `GrammaticalCategory` | `pos` (for example `nome feminino`), `pronunciation`, `etymology` of its reading, `senses` |
 | `Sense` | `number` (from 1), `definition`, `synonyms`, `subsenses` (the parser leaves it empty) |
-| `Expression` | `expression`, `definition`, `domain` |
+| `Expression` | `expression`, `definition`, `domain`, and `etymology` and `pronunciation` of its reading |
 | `InflectedForm` | `form`, `grammatical_category` |
 | `SearchResult` | `word`, `url` |
 | `Conjugation` | `verb`, `moods` (mood, tense, person, form), `audio_url` |

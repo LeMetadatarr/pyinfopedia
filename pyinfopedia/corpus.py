@@ -160,11 +160,11 @@ def entry_to_sense_rows(entry: Entry) -> List[Dict]:
                 "pronunciation": cat.pronunciation or entry.pronunciation or "",
                 "syllabification": entry.syllabification or "",
                 "synonyms": sense.synonyms,
-                "etymology": entry.etymology or "",
+                "etymology": (entry.etymology or "") if cat.etymology is None else cat.etymology,
             }
             rows.append(row)
 
-    for expr_idx, expr in enumerate(entry.expressions):
+    for expr_idx, expr in enumerate(entry.expressions + entry.other_expressions):
         row: Dict[str, object] = {
             "id": f"infopedia_pt:{entry.word}#expr{expr_idx}",
             "word": entry.word,
@@ -172,10 +172,10 @@ def entry_to_sense_rows(entry: Entry) -> List[Dict]:
             "definition": expr.definition,
             "part_of_speech": "expressão",
             "category_index": -1,
-            "pronunciation": entry.pronunciation or "",
+            "pronunciation": expr.pronunciation or entry.pronunciation or "",
             "syllabification": entry.syllabification or "",
             "synonyms": [],
-            "etymology": entry.etymology or "",
+            "etymology": (entry.etymology or "") if expr.etymology is None else expr.etymology,
             "expression": expr.expression,
             "expression_domain": expr.domain or "",
         }
