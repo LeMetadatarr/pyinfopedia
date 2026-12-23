@@ -128,7 +128,7 @@ def crawl(seeds: Iterable[str], out_path: str, state_path: str, *,
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Resumable BFS crawl of Infopédia.")
-    ap.add_argument("--seeds", default="casa", help="comma-separated seed words")
+    ap.add_argument("--seeds", help="comma-separated seed words (casa for a new crawl)")
     ap.add_argument("--out", default="crawl/entries.jsonl")
     ap.add_argument("--state", default="crawl/state.json")
     ap.add_argument("--mode", default=None, help="transport mode (curl_cffi/flaresolverr/…)")
@@ -139,7 +139,10 @@ def main() -> None:
 
     transport = Transport(mode=args.mode, flaresolverr_url=args.flaresolverr_url) \
         if (args.mode or args.flaresolverr_url) else None
-    crawl([s for s in args.seeds.split(",") if s.strip()],
+    seeds = args.seeds
+    if seeds is None:
+        seeds = "" if pathlib.Path(args.state).exists() else "casa"
+    crawl([s for s in seeds.split(",") if s.strip()],
           args.out, args.state, transport=transport,
           delay=args.delay, max_pages=args.max_pages)
 

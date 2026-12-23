@@ -219,6 +219,7 @@ def bfs_build_corpus(
     out.parent.mkdir(parents=True, exist_ok=True)
 
     seen_ids: Set[str] = set()
+    n_rows = 0
     if resume and out.exists():
         with open(out, encoding="utf-8") as fh:
             for line in fh:
@@ -226,10 +227,16 @@ def bfs_build_corpus(
                 if not line:
                     continue
                 try:
-                    seen_ids.add(json.loads(line).get("id", ""))
+                    row = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-        logger.info("Resuming: %d rows already in %s", len(seen_ids), output)
+                n_rows += 1
+                seen_ids.add(row.get("id", ""))
+                if row.get("category_index", -1) >= 0:
+                    # also for a file whose sense ids have no category
+                    seen_ids.add(f"infopedia_pt:{row['word']}#{row['category_index']}."
+                                 f"{row['sense_number']}")
+        logger.info("Resuming: %d rows already in %s", n_rows, output)
 
     seen_words: Set[str] = set()
     if resume and out.exists():
