@@ -18,7 +18,7 @@ Quick start::
     print(entry.categories[0].pos)       # "nome feminino"
     print(entry.categories[0].senses[0].definition)
 
-    # Search / autocomplete (prefix lookup)
+    # Look up one word; without its entry, the words that its page links to
     results = pyinfopedia.search("cas")
     for r in results:
         print(r.word, r.url)
