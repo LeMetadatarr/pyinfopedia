@@ -95,3 +95,35 @@ def test_an_old_corpus_file_gets_no_second_row_for_a_sense(tmp_path, monkeypatch
     written = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert len(written) > len(old)  # the senses that the old ids dropped
     assert sorted(map(str, keys(written))) == sorted(map(str, keys(rows)))
+
+
+def test_the_corpus_builder_fetches_a_failed_word_again(tmp_path, monkeypatch):
+    html = (FIXTURES / "sede.html").read_text(encoding="utf-8")
+    asked, broken = [], {"rio"}
+
+    class Pages:
+        def get_text(self, url, **kw):
+            word = url.rsplit("/", 1)[1]
+            asked.append(word)
+            if word in broken:
+                raise requests.ConnectionError("down")
+            return html if word == "sede" else "<html></html>"
+
+    monkeypatch.setattr("pyinfopedia.corpus.default_transport", Pages)
+    monkeypatch.setattr("pyinfopedia.corpus._extract_word_urls_from_html", lambda page: set())
+    out = tmp_path / "corpus.jsonl"
+    failed = tmp_path / "corpus.jsonl.failed.json"
+
+    def run(seeds):
+        asked.clear()
+        bfs_build_corpus(seeds, str(out), delay=0, use_crawl=False)
+        return asked
+
+    assert run(["sede", "rio"]) == ["sede", "rio"]
+    assert json.loads(failed.read_text(encoding="utf-8")) == ["rio"]
+    # the failed word comes first, and the known words are still expanded
+    assert run(["sede"]) == ["rio", "sede"]
+    assert json.loads(failed.read_text(encoding="utf-8")) == ["rio"]
+    broken.clear()
+    assert run(["sede"]) == ["rio", "sede"]
+    assert not failed.exists()
